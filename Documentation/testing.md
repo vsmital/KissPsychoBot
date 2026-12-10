@@ -19,15 +19,22 @@ Runtime tests run against the real game through `build/kpcbot-launch.exe` (from 
 ## Scripts
 
 - `powershell -File tools\run-dedicated.ps1 -Name <scenario> -Seconds 30 [-GameArgs '-exec <cfg>']`: starts `Dedicated.exe -nogamespy` through the launcher, waits, stops it by pid and copies our log to `out/runs/`.
+- `powershell -File tools\run-pair.ps1 -Name <scenario> -Seconds 40 [-Exec 'bot add Gene']`: dedicated server plus one `client.exe` joining on loopback; `-Exec` lines run on the server after `start`.
+- `powershell -File tools\capture-client.ps1 -Wait 30 -Count 3 -Every 4 -Prefix <name>`: screenshots of the running client window to `out/<name>-<i>.png` (run it alongside `run-pair.ps1`).
 - `powershell -File tools\run-client.ps1 -Name <scenario> -Seconds 45 [-World worlds/deathmatch/PM01]`: the same for `client.exe` in a window. The game rewrites `autoexec.cfg` in its folder on exit; the script backs it up to `out/backup/` and restores it.
 
 ## Test switches (environment variables of the game process)
 
 | Variable | Effect |
 |---|---|
-| `KPCBOT_EXEC` | Dedicated.exe: `;`-separated console lines run after `KPCBOT_EXEC_DELAY` ms (default 2000), e.g. `start worlds/deathmatch/PM01;bot status` |
+| `KPCBOT_EXEC` | Dedicated.exe: `;`-separated console lines run after `KPCBOT_EXEC_DELAY` ms (default 2000), e.g. `start worlds/deathmatch/PM01;bot add Gene;wait 5000;bot kick`; `wait <ms>` pauses |
 | `KPCBOT_DEBUGLEVEL` | Dedicated.exe: engine debug level used while hosting instead of 0 |
 | `KPCBOT_NETTRACE` | Log the engine's Winsock `WSAStartup`/`socket`/`bind`/`ioctlsocket` calls |
+| `KPCBOT_DUMP` | Log a joining client's data block and engine client record (hex) |
+| `KPCBOT_MSGTRACE` | Log every client message and the values the game reads from it (`KPCBOT_MSGTRACE_ALL` adds the frequent `MID_PLAYER_UPDATE`) |
+| `KPCBOT_TESTSPOT` | Teleport each bot once per life to `x y z` (bots 90 units apart along z) or `near[:d]`, d (default 200) units in front of the first human, else of the nearest player |
+| `KPCBOT_TESTTURN` | Bot turn rate in rad/s while walking circles (default 1.2) |
+| `KPCBOT_TESTATTACK` | Bots chase the nearest living player and attack within 150 units |
 | `KPCBOT_NOSHELL` | Do not hook `server.dll` (checks the game without our shell hooks) |
 | `KPCBOT_GAME`, `KPCBOT_DLL` | Launcher: game folder and DLL path |
 

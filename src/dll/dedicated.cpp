@@ -57,45 +57,60 @@ void __cdecl cmd_bot(Args *args, int, int)
 		char status[256];
 		kp_shell_status(status, sizeof status);
 		print("kpcbot: %s", status);
+	} else if (!_stricmp(sub, "add")) {
+		char msg[256];
+		kp_bot_add(args->argc > 2 ? args->argv[2] : "Bot", msg, sizeof msg);
+		print("kpcbot: %s", msg);
+	} else if (!_stricmp(sub, "kick")) {
+		print("kpcbot: %d bots removed", kp_bot_kick_all());
+	} else if (!_stricmp(sub, "list")) {
+		char list[512];
+		kp_bots_status(list, sizeof list);
+		print("kpcbot: bots: %s", list[0] ? list : "none");
 	} else {
-		print("kpcbot: unknown subcommand '%s' (try: bot status)", sub);
+		print("kpcbot: unknown subcommand '%s' (try: bot status|add <name>|list|kick)", sub);
 	}
 }
 
-void run_exec_hook()
+// KPCBOT_EXEC (test hook): ';'-separated console lines, run KPCBOT_EXEC_DELAY ms (default 2000) after
+// "Ready."; a line "wait <ms>" pauses before the next one.
+char g_exec[1024];
+char *g_exec_next;
+DWORD g_exec_at;
+
+void run_exec_hook(DWORD now)
 {
-	char exec[1024];
-	DWORD n = GetEnvironmentVariableA("KPCBOT_EXEC", exec, sizeof exec);
-	if (!n || n >= sizeof exec)
-		return;
-	char *next = nullptr;
-	for (char *line = strtok_s(exec, ";", &next); line; line = strtok_s(nullptr, ";", &next)) {
+	while (g_exec_next && *g_exec_next && now >= g_exec_at) {
+		char *line = g_exec_next;
+		char *end = strchr(line, ';');
+		g_exec_next = end ? end + 1 : nullptr;
+		if (end)
+			*end = 0;
 		kp_log("KPCBOT_EXEC: %s", line);
-		at<ExecLineFn>(kExecLine)(line);
+		if (!_strnicmp(line, "wait ", 5))
+			g_exec_at = now + strtoul(line + 5, nullptr, 10);
+		else
+			at<ExecLineFn>(kExecLine)(line);
 	}
 }
 
 // Runs every main-loop iteration; the first call comes after "Ready.".
-// KPCBOT_EXEC (test hook) runs KPCBOT_EXEC_DELAY ms (default 2000) after that.
 DWORD WINAPI kp_time_get_time()
 {
-	static DWORD ready_at;
-	static bool exec_done;
 	DWORD now = timeGetTime();
 	if (!g_ready) {
 		g_ready = true;
-		ready_at = now;
 		int ok = at<AddCommandFn>(kAddCommand)(at<void *>(kCommandList), nullptr, "bot", cmd_bot);
 		kp_log("dedicated console: 'bot' command %s", ok ? "registered" : "NOT registered");
-	}
-	if (!exec_done) {
-		char delay[16];
-		DWORD wait = GetEnvironmentVariableA("KPCBOT_EXEC_DELAY", delay, sizeof delay) ? strtoul(delay, nullptr, 10) : 2000;
-		if (now - ready_at >= wait) {
-			exec_done = true;
-			run_exec_hook();
+		DWORD n = GetEnvironmentVariableA("KPCBOT_EXEC", g_exec, sizeof g_exec);
+		if (n && n < sizeof g_exec) {
+			char delay[16];
+			g_exec_next = g_exec;
+			g_exec_at = now + (GetEnvironmentVariableA("KPCBOT_EXEC_DELAY", delay, sizeof delay)
+			                       ? strtoul(delay, nullptr, 10) : 2000);
 		}
 	}
+	run_exec_hook(now);
 	return now;
 }
 } // namespace

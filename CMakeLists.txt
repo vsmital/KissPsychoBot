@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.20)
+﻿cmake_minimum_required(VERSION 3.20)
 project(kpcbot CXX)
 
 if(NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
@@ -20,7 +20,9 @@ add_library(kpcbot SHARED
   src/dll/build.cpp
   src/dll/shell.cpp
   src/dll/dedicated.cpp
-  src/dll/net.cpp)
+  src/dll/net.cpp
+  src/dll/bots.cpp
+  src/dll/message.cpp)
 target_include_directories(kpcbot PRIVATE src)
 target_link_libraries(kpcbot PRIVATE bcrypt winmm)
 

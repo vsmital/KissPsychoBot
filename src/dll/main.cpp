@@ -42,6 +42,7 @@ HMODULE WINAPI kp_load_library_a(LPCSTR name)
 		kp_log("server.dll loaded at %p, sha256 %s", (void *)m, hex);
 		hook_lookups(m, "server.dll");
 		kp_net_attach(m, "server.dll");
+		kp_bots_attach(m);
 	}
 	return m;
 }

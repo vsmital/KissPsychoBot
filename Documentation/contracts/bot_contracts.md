@@ -12,8 +12,15 @@
 - **Deathmatch first**, then teamplay and Conquer. Bots run on the host (listen or dedicated) only.
 - **Skill 1-5**, tunable in `%LOCALAPPDATA%\kpcbot\kpcbot.ini`; brain maths ported from OpenBlood2 `src/server/bot_brain.{h,cpp}`.
 
+## Decisions from the M2 spike (2026-12-10)
+
+- **A bot is a virtual engine client** ([clients.md](../engine/clients.md)): `server.dll`'s own `CreateClient` with no connection, so `OnAddClient`, `OnClientEnterWorld`, scoreboard and replication are the engine's and the game's. Every engine use of the connection is null-checked. A bot carries the hello flag and, until it is in the world, the local flag (the engine's admission skips the file-list handshake for local clients); the game reads the flags only to add a single-player bit. A synthetic `HCLIENT` handed to the game alone was rejected: the engine walks its own client list.
+- **Bots talk like clients.** Every action is the message a real client sends (recorded from one), read by the game's own `OnMessage` through a message reader of ours with the engine reader's layout: `MID_PLAYER_MULTIPLAYER_INIT`, `0x15`, `MID_WEAPON_SELECTREADY` after entering; `MID_PLAYER_POSITION` (the client is authoritative for its position; the game moves the object through the engine's collision) and `MID_PLAYER_UPDATE` for aim; `MID_WEAPON_ATTACK` per shot. Our movement runs client-side physics (gravity, ground from the engine's resulting position).
+- **Commands through the engine's query.** The game asks `ServerDE` `IsCommandOn(hClient, cmd)` for Fire/Use (respawn, animation); we wrap that pointer and answer for bot clients only.
+- **Dedicated server first.** `client.exe` has the server built in at other addresses; bots there are a later lot.
+
 ## Open questions
 
 1. Do the DM worlds carry AI `NodeLink`/`NodeVolume` objects that could seed navigation?
 2. What are KPC's three extra server shell callbacks (18 vs Blood 2's 15)?
-3. Which `ServerDE` entries exist for client enumeration and creation (`GetNextClient`, `GetClientName`, `SetClientUserData`, ...) in KPC's larger table?
+3. The client-side physics of a bot (step height, jump, crouch, fall damage) must match the game client's (`cshell.dll`) closely enough that the server does not correct it: map it for M3.

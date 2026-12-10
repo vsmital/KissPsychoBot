@@ -48,7 +48,7 @@ Entries `+0x04`..`+0x1c` and `+0x24`..`+0x34` match Blood 2 by order and arity; 
 
 ## Engine client record (`HCLIENT`)
 
-From the `OnClientEnterWorld` call (`server.dll` `0x1dd92`): `HCLIENT` is a pointer to the engine's client record. `+0x0c` client data, `+0x10` its length, `+0x2a4` the player `HOBJECT` (stored from the returned object's `+0x8`), `+0x2b4` state (2, 3), `+0x2b8` flags. Mapping it is M2 P1.
+`HCLIENT` is a pointer to the engine's client record: [clients.md](clients.md).
 
 ## Loading object.lto
 
@@ -58,4 +58,4 @@ From the `OnClientEnterWorld` call (`server.dll` `0x1dd92`): `HCLIENT` is a poin
 
 ## ServerDE
 
-The engine's function table handed to the game. The shell constructor reads `ServerDE+0x2d8` and `+0x2dc` (interface pointers; `+0x2dc` is called through its own vtable at `+0x50` with a vector `(0, -1200, 0)`, which looks like a physics interface setting gravity). The table is larger than Blood 2's; mapping it is M2 P1.
+The engine's function table handed to the game: [serverde.md](serverde.md).

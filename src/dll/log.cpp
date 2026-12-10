@@ -49,3 +49,17 @@ void kp_log(const char *fmt, ...)
 	WriteFile(g_file, buf, n, &w, nullptr);
 	LeaveCriticalSection(&g_lock);
 }
+
+void kp_log_hex(const char *what, const void *p, size_t len)
+{
+	const unsigned char *b = static_cast<const unsigned char *>(p);
+	for (size_t off = 0; off < len; off += 16) {
+		char hex[16 * 3 + 1] = {}, txt[17] = {};
+		size_t n = len - off < 16 ? len - off : 16;
+		for (size_t i = 0; i < n; ++i) {
+			snprintf(hex + i * 3, 4, "%02x ", b[off + i]);
+			txt[i] = b[off + i] >= 0x20 && b[off + i] < 0x7f ? static_cast<char>(b[off + i]) : '.';
+		}
+		kp_log("%s +%03zx: %-48s %s", what, off, hex, txt);
+	}
+}

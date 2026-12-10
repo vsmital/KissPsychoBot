@@ -8,9 +8,12 @@ Reverse-engineered facts about KISS Psycho Circus (LithTech 1.x, patch 1.13), on
 | [symbols.md](symbols.md) | Every address, offset and prototype, with evidence and status |
 | [interface.md](interface.md) | Engine/game boundary: `ObjectDLLSetup`, the server shell and its callback table, `ServerDE` |
 | [dedicated.md](dedicated.md) | Dedicated.exe console, command line and host; `client.exe` launch; the BindIP bind failure |
+| [clients.md](clients.md) | Engine client records (`HCLIENT`): creation, states, admission, sending, removal |
+| [serverde.md](serverde.md) | The `ServerDE` table handed to the game: function pointers, vtable, CommonLT/PhysicsLT |
+| [players.md](players.md) | `CPlayerObj`: joining, client messages (movement, aim, weapons), death, respawn, frags |
 | [formats.md](formats.md) | REZ archives, worlds, `EXTERNAL_DATA.TXT`, map lists, server configuration |
 
-Topic files still to come, as the [roadmap](../roadmap.md) reaches them: `clients.md` (engine client records, joining), `players.md` (`CPlayerObj`, movement and weapon messages), `world.md` (geometry access, rays), `items.md`.
+Topic files still to come, as the [roadmap](../roadmap.md) reaches them: `world.md` (geometry access, rays), `items.md`.
 
 ## Status
 

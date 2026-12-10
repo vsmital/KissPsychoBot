@@ -19,6 +19,7 @@ using ClientEnterWorldFn = void *(__cdecl *)(void *shell, void *client, void *da
 constexpr int kTable = 0x04;
 constexpr int kClientEnterWorld = 0x10;
 constexpr int kPostStartWorld = 0x1c;
+constexpr int kMessage = 0x24;
 constexpr int kUpdate = 0x34;
 
 ObjectDLLSetupFn g_setup;
@@ -56,7 +57,18 @@ void __cdecl kp_update(void *shell, float dt)
 		g_ticks_window = 0;
 		g_dt_sum = 0;
 	}
+	kp_bots_update(dt);
 	g_update(shell, dt);
+}
+
+// Test only (KPCBOT_MSGTRACE=1): logs each client message and the values the game reads from it, by
+// swapping the engine reader's vtable for a logging copy during the call (message.cpp).
+using MessageFn = void(__cdecl *)(void *shell, void *client, uint32_t id, void *reader);
+MessageFn g_message;
+
+void __cdecl kp_message(void *shell, void *client, uint32_t id, void *reader)
+{
+	kp_msg_trace(client, id, reader, [&] { g_message(shell, client, id, reader); });
 }
 
 void __cdecl kp_post_start_world(void *shell)
@@ -69,6 +81,12 @@ void *__cdecl kp_client_enter_world(void *shell, void *client, void *data, uint3
 {
 	void *obj = g_enter(shell, client, data, len);
 	kp_log("shell OnClientEnterWorld: client %p, data %p len %u -> object %p", client, data, len, obj);
+	kp_bots_on_enter(client, obj);
+	if (GetEnvironmentVariableW(L"KPCBOT_DUMP", nullptr, 0)) {  // test only
+		if (data)
+			kp_log_hex("client data", data, len < 1024 ? len : 1024);
+		kp_log_hex("client record", client, 0x300);
+	}
 	return obj;
 }
 
@@ -86,6 +104,9 @@ void *__cdecl kp_create_shell(void *server_de)
 	*entry(shell, kUpdate) = reinterpret_cast<void *>(kp_update);
 	*entry(shell, kPostStartWorld) = reinterpret_cast<void *>(kp_post_start_world);
 	*entry(shell, kClientEnterWorld) = reinterpret_cast<void *>(kp_client_enter_world);
+	g_message = static_cast<MessageFn>(*entry(shell, kMessage));
+	if (GetEnvironmentVariableW(L"KPCBOT_MSGTRACE", nullptr, 0))
+		*entry(shell, kMessage) = reinterpret_cast<void *>(kp_message);
 	kp_log("shell table at %p hooked: Update %p, PostStartWorld %p, OnClientEnterWorld %p",
 	       static_cast<void *>(entry(shell, kTable)), reinterpret_cast<void *>(g_update),
 	       reinterpret_cast<void *>(g_post_start), reinterpret_cast<void *>(g_enter));
@@ -142,4 +163,16 @@ FARPROC kp_wrap_export(HMODULE module, const char *name, FARPROC original)
 void kp_shell_status(char *out, size_t n)
 {
 	_snprintf_s(out, n, _TRUNCATE, "shell %p, %u updates, ServerDE %p", g_shell, g_ticks, g_server_de);
+}
+
+void kp_shell_message(void *client, uint8_t id, void *reader)
+{
+	if (!g_shell)
+		return;
+	g_message(g_shell, client, id, reader);
+}
+
+void *kp_server_de()
+{
+	return g_server_de;
 }
