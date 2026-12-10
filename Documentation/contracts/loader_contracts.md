@@ -9,8 +9,15 @@
 - **MSVC x86 (Win32)**, C++17, static CRT, CMake with Ninja from VS 2022 Build Tools. Own hook code; any third-party code is listed in [NOTICE.md](../../NOTICE.md).
 - **Our log** goes to `%LOCALAPPDATA%\kpcbot\kpcbot.log`.
 
+- **Hook points (M1, as built).** Import-table hooks only. `Dedicated.exe`: `LoadLibraryA` (catches `server.dll`, then hooks its `GetProcAddress`), `timeGetTime` (main-loop tick for our console work), `WriteFile` (console mirrored into our log). `client.exe` has the server built in: its own `GetProcAddress`. `psycho.exe`: `CreateProcessA`, to inject into the `client.exe` it starts, so the default launch is the game's own launcher.
+- **Compat fix for binding.** The engine binds to `255.255.255.255` when `BindIP` is empty on current Windows ([dedicated.md](../engine/dedicated.md#binding-both-hosts)); our `bind` import hook replaces that address with `INADDR_ANY`, which is what the engine meant. Hosting works with no config change.
+- **Console command.** `Dedicated.exe`: `bot` added to its own command list (`AddCommand`), since the engine console knows variables only. The in-game console is left to M2, where `ServerDE`'s console functions are mapped (P1).
+
+## Answered questions
+
+1. psycho.exe starts `client.exe` with a fixed command line (rez list, window title, `-exedir`); `client.exe` can be started directly with it ([dedicated.md](../engine/dedicated.md#clientexe)). Both paths are supported.
+2. `client.exe` does not load `server.dll`: the server is built in and loads `object.lto` itself when a world starts; `Dedicated.exe` loads `server.dll` at start-up. Import hooks are installed at attach.
+
 ## Open questions
 
-1. Does psycho.exe (the launcher) start `client.exe` with a command line we must reproduce (rez list, `+` variables), or can we start `client.exe` directly? `KPC.reg` holds the launcher's settings.
-2. Is `server.dll` loaded at process start or only when a game is hosted (in `client.exe`)? Decides whether import hooks are installed early or on a module-load notification.
-3. Console command registration: the `ServerDE` table should hold a console-program registration (`RegisterConsoleProgram` in Blood 2); is it present in KPC's table, and does the dedicated server console reach it?
+1. In-game console command (`ServerDE` console registration, as `RegisterConsoleProgram` in Blood 2): M2 P1.

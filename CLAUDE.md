@@ -22,7 +22,7 @@ Sister projects with the same working method: `D:\turok2bot` (DLL injection into
 | `vendor/` | Per-build snapshot from `tools/vendor.py` (gitignored): `bin/` binaries, `rez/` extracted data and DM worlds, `analysis/*.tsv`, `ghidra/` project |
 | `out/` | Run outputs (gitignored): `out/runs/<time>-<scenario>/` |
 | `Documentation/` | Index in `readme.md`; `engine/` holds every reverse-engineered fact, `contracts/` the decisions, `implementation/reports/` dated results |
-| `src/` | `launcher/` (`kpcbot-launch.exe`), `dll/` (`kpcbot.dll`) — from M1 |
+| `src/` | `launcher/` (`kpcbot-launch.exe`), `dll/` (`kpcbot.dll`), `common/` (injection) |
 | `.claude/agents/` | `re-analyst` (one engine question, with evidence), `game-runner` (one in-game scenario) |
 
 ## Commands
@@ -40,7 +40,13 @@ python tools/ghidra.py decompile object.lto 0xfcc10 0xfd040 -o out/dec.c
 python tools/check-docs.py
 ```
 
-Builds (from M1) use MSVC 14.44 x86 from VS 2022 Build Tools with CMake and Ninja (`tools\build.cmd`). Ghidra 10.2.2 is in `D:/Programs/`. Python tools are our own code and run without `-I` (they import `pe.py` from their folder).
+```powershell
+tools\build.cmd                                                    # build/kpcbot.dll, build/kpcbot-launch.exe
+$env:KPCBOT_EXEC='start worlds/deathmatch/PM01'; powershell -File tools\run-dedicated.ps1 -Name x -Seconds 30
+powershell -File tools\run-client.ps1 -Name x -Seconds 45         # client.exe windowed, +runworld PM01
+```
+
+Builds use MSVC 14.44 x86 from VS 2022 Build Tools with CMake and Ninja. Test switches: [testing.md](Documentation/testing.md). Ghidra 10.2.2 is in `D:/Programs/`. Python tools are our own code and run without `-I` (they import `pe.py` from their folder).
 
 ## Rules
 

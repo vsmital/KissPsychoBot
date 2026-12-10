@@ -5,7 +5,7 @@ Only the user accepts a milestone. A lot is done when its check has run, not whe
 | Milestone | Scope | State |
 |---|---|---|
 | M0 | Reconnaissance, repository, tools, docs | Done ([report](implementation/reports/m0_recon.md)), awaiting acceptance |
-| M1 | Loader: launcher, injection into `client.exe` and `Dedicated.exe`, build check, shell table hook, our log and console command | |
+| M1 | Loader: launcher, injection into `client.exe` and `Dedicated.exe`, build check, shell table hook, our log and console command | Done, awaiting acceptance ([report](implementation/reports/m1_loader.md)); L3 refusal and L5 in-game console open |
 | M2 | Puppet bot: a real `CPlayerObj` driven by our code, seen by other clients | |
 | M3 | Navigation: graph generated per map, routes followed by the bot | |
 | M4 | Deathmatch brain: sight, aim, fire, weapon choice, items, respawn, skill | |
