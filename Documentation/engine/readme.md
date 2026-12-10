@@ -1,0 +1,22 @@
+# Engine
+
+Reverse-engineered facts about KISS Psycho Circus (LithTech 1.x, patch 1.13), one topic per file. Addresses and their evidence live only in [symbols.md](symbols.md); topic files link to its entries by name.
+
+| File | Topic |
+|---|---|
+| [binary.md](binary.md) | Build identity of every module, sections, exports, imports |
+| [symbols.md](symbols.md) | Every address, offset and prototype, with evidence and status |
+| [interface.md](interface.md) | Engine/game boundary: `ObjectDLLSetup`, the server shell and its callback table, `ServerDE` |
+| [formats.md](formats.md) | REZ archives, worlds, `EXTERNAL_DATA.TXT`, map lists, server configuration |
+
+Topic files still to come, as the [roadmap](../roadmap.md) reaches them: `clients.md` (engine client records, joining), `players.md` (`CPlayerObj`, movement and weapon messages), `world.md` (geometry access, rays), `items.md`.
+
+## Status
+
+- `confirmed`: proven by disassembly read end to end, or by our code using it in a run.
+- `candidate`: found by a scan, a partial read or the Blood 2 SDK shape; never used by code until confirmed.
+
+## Reference sources (read-only)
+
+- Blood 2 SDK headers, LithTech 1.0: `D:\Downloads\Blood2_downloads\2ndcut\AppHeaders\` (`servershell_de.h`, `cpp_servershell_de.h`, `server_de.h`, `serverobj_de.h`, `basedefs_de.h`). KPC's interfaces are a later revision: shapes match, sizes and versions do not.
+- OpenBlood2 (`D:\Blood2-src`): REZ and DAT v56 readers, collision, navigation.
