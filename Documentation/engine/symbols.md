@@ -78,6 +78,27 @@ Build kpc-3a03f879 ([binary.md](binary.md)). RVAs per module; add the module's l
 | Name | Module | RVA | Evidence | Status |
 |---|---|---|---|---|
 | start-up variable checks (`runworld`, `host`, `connect`, `playdemo`) | `cshell.dll` | `0xc7a00`..`0xc7c53` | Console variable reads; `+runworld` started PM01 | confirmed for `runworld` (run 2026-12-10) |
+| `LoadWorld(world, ...)` single player | `cshell.dll` | `0xcd030` | thiscall, `ret 0x18`; StartGameRequest `m_Type = 4`, no game info | candidate |
+| Host Game screen: start host | `cshell.dll` | `0x15560` | thiscall (screen); `m_Type = 0`, game info `0x1c6e00` len 0x1914, `call [g_pClientDE+4]` | candidate |
+| Host Game screen: save selections | `cshell.dll` | `0x15490` | gametype = list selection + 1 → settings group 8 idx 5 (`0xdb800`) | candidate |
+| Host Game screen: key handler | `cshell.dll` | `0x15100` | item 0xf + Enter/click → `0x15490`, `0x15560` | candidate |
+| Fill game info from settings | `cshell.dll` | `0xbf990` | thiscall on `0x1c5db0`; writes `+0x1050` (= `0x1c6e00`) +0x00..+0x3c; run 2026-12-11: scripted host and bots in client.exe ([report](../implementation/reports/m6_ingame_host.md)) | confirmed |
+| Join game | `cshell.dll` | `0x19140` | `m_Type = 2`, NetSession at request +0x194 | candidate |
+| Settings table / load / set | `cshell.dll` | `0x11f428` / `0xdbb00` / `0xdb800` | 0x58-byte entries; load reads console var by name; `Set(group, idx, float)` ; run 2026-12-11: `+c_MaxPlayers 8` read back as 8 ([report](../implementation/reports/m6_ingame_host.md)) | confirmed |
+| Settings object | `cshell.dll` | `0x1d30e4` | value floats at +0x1624 `c_GameType` … ([dedicated.md](dedicated.md)); run 2026-12-11: scripted host and bots in client.exe ([report](../implementation/reports/m6_ingame_host.md)) | confirmed |
+| `ClientDE::StartGame` | `cshell.dll` | `[g_pClientDE]+4` | cdecl(StartGameRequest*), `add esp,4` at `0x157a4`, `0xcd28f`; run 2026-12-11: scripted host and bots in client.exe ([report](../implementation/reports/m6_ingame_host.md)) | confirmed |
+| Console registrar | `cshell.dll` | `0xc50f0` | `push fn; push name; call [iface+0x40]` × 65; no host/map command | candidate |
+| `-host` / `-world` parse (dead) | `client.exe` | `0x6a90` / `0x6aad` | app `0x1d49ee0`+0x74/+0x7c; no reader | candidate |
+| `CreateClientShell(ClientDE*)` / `DeleteClientShell` | `cshell.dll` | `0xc5b40` / `0xc5e00` | stored by export `GetClientShellFunctions` `0xc5f30`; create writes `g_pClientDE` (`0xc5b59`), `new(0x17d0)`, ctor `0xc5f70`; run 2026-12-11: scripted host and bots in client.exe ([report](../implementation/reports/m6_ingame_host.md)) | confirmed |
+| `g_pClientShell` | `cshell.dll` | `0x1c8de8` | single write `0xc65b8` in ctor | candidate |
+| `CClientShell` vtable / `Update` | `cshell.dll` | `0xff720` / `+0x34` = `0xc8bc0` | 23 slots (Blood 2 order); engine thunk `shell+0x44` = `0xc6950` `jmp [vt+0x34]`; run 2026-12-11: scripted host and bots in client.exe ([report](../implementation/reports/m6_ingame_host.md)) | confirmed |
+| shell game state / menu manager | `cshell.dll` | shell `+0x1398` / `+0x1380` | state 2 menu, 1 playing, 5 loading; mgr `new(0x105c)` at `0xc7718`, main menu `[mgr+0x1004]`; run 2026-12-11: scripted host and bots in client.exe ([report](../implementation/reports/m6_ingame_host.md)) | confirmed |
+| `EnterLoading(bool)` / `LeaveLoading(state)` | `cshell.dll` | `0xcdc80` / `0xcdcf0` | thiscall shell, `ret 4`; state 5 in/out; run 2026-12-11: scripted host and bots in client.exe ([report](../implementation/reports/m6_ingame_host.md)) | confirmed |
+| Host Game screen instance | `cshell.dll` | main menu `+0x220c`; `[0x12816c]` after build | ctors `0x11c30`→`0xd680`→`0x13d80`, vtable `0xfd568`, build vt+8 `0x13f30` | candidate |
+| `NetMgr::Init` / select service | `cshell.dll` | `0xbf6d0` / `0x15500` | this `0x1c5db0`; `ClientDE+0x3e8` InitNetworking, `+0x3ec` GetServiceList, `+0x3f0` free, `+0x3f4` SelectService; run 2026-12-11: scripted host and bots in client.exe ([report](../implementation/reports/m6_ingame_host.md)) | confirmed |
+| session string builder | `cshell.dll` | `0xdcb30` | cdecl `(buf, 0x1000, name, host, level, type, plrs, maxc)`; run 2026-12-11: scripted host and bots in client.exe ([report](../implementation/reports/m6_ingame_host.md)) | confirmed |
+| client data fill | `cshell.dll` | `0xb9910` | thiscall `0x1c8738`; layout in [dedicated.md](dedicated.md); run 2026-12-11: scripted host and bots in client.exe ([report](../implementation/reports/m6_ingame_host.md)) | confirmed |
+| settings `SetString(group, idx, str)` / `LoadString(id)` | `cshell.dll` | `0xdb980` / `0xdcca0` | thiscall `ret 0xc` / cdecl; run 2026-12-11: scripted host and bots in client.exe ([report](../implementation/reports/m6_ingame_host.md)) | confirmed |
 
 ## Client records (server.dll)
 
@@ -110,6 +131,17 @@ From [clients.md](clients.md).
 | `ServerDE::SetClientUserData` / `GetClientUserData` | `server.dll` | `0x2763f` / `0x27652` | `ServerDE+0xf0` / `+0xf4`; `client+0x2a8` | candidate |
 | `ServerDE::GetClientPing(HCLIENT, float *)` | `server.dll` | `0x246f3` | "ServerDE::GetClientPing"; NULL conn → error `0x49` | candidate |
 | `CLocalDriver` connect | `server.dll` | `0x148d0` | Sets `conn+0x60 = 1`, calls `0x1b988` | candidate |
+| `StartWorld(mgr, name, flags, time)` thiscall | `server.dll` | `0x2ac86` | "Loaded world: %s" with `name`; opens `"%s.dat"`, file record to `mgr+0x1a4` | candidate |
+| current world file record | `server.dll` | `mgr+0x1a4`; name = `[[mgr+0x1a4]]+0x16` (`"<name>.dat"`), length word `+0x14` | `0x230ee` → `0xa24c`; key copy in `0xa098` | candidate |
+| `g_pServerMgr` | `client.exe` | `.data 0xacc6c` | Written by `0x66620` (`this`; `0xacc70` = `+0x314`), called first by `0x58200`; run 2026-12-11: scripted host and bots in client.exe ([report](../implementation/reports/m6_ingame_host.md)) | confirmed |
+| `NewConnectionNotify` thiscall | `client.exe` | `0x58200` | Vtable `0x9787c` slot 1; → `0x546e0` | candidate |
+| `CreateClient(server, conn, isLocal)` | `client.exe` | `0x546e0` | "New client, id" at `0x549dd`; same offsets as `server.dll` ([clients.md](clients.md#clientexe-built-in-server)); run 2026-12-11: scripted host and bots in client.exe ([report](../implementation/reports/m6_ingame_host.md)) | confirmed |
+| `RemoveClient(server, client)` | `client.exe` | `0x550b0` | "Removing client, id" at `0x550ce`; shell `+0x0c` at `0x5516f` | candidate |
+| `ForceRemote` cvar | `client.exe` | `.data 0xab66c` | Cvar table `0xa1ce4`/`0xa1cec`; read in `0x546e0` | candidate |
+| `SetClientState` / `CanEnterWorld` / `ConnectClientToWorld` | `client.exe` | `0x552a0` / `0x55310` / `0x55390` | `+0x2b0`, `mgr+0x190`, `+0x2b4 = 0` | candidate |
+| `OnHello` / `OnEnterWorldAck` / msg 11 | `client.exe` | `0x5adc0` / `0x5ad20` / `0x5aca0` | `+0x0c`/`+0x10`/`0x100`; `+0x2b4` 1/3; shell `+0x24` | candidate |
+| `StartWorld` | `client.exe` | `0x671c0` | "Loaded world" at `0x67406`; `mgr+0x1a4` via `0x5cf00`, name via `0x5d090` → `0x24500` (`+0x16`); run 2026-12-11: scripted host and bots in client.exe ([report](../implementation/reports/m6_ingame_host.md)) | confirmed |
+| `CPacket::ReadString` / reader vtable | `client.exe` | `0x4f370` / `.rdata 0x97b28` | Same packet offsets (`+0x38`, `+0x3a`, `+0x3c`, `+0x58`, `+0x5c`) and slot order as `server.dll` `0x1da4f` / `0x42464` | candidate |
 
 ## ServerDE
 

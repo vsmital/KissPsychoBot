@@ -36,6 +36,7 @@ add_library(kpcbot SHARED
   src/dll/bots.cpp
   src/dll/message.cpp
   src/dll/nav.cpp
+  src/dll/host.cpp
   src/dll/brain.cpp)
 target_include_directories(kpcbot PRIVATE src)
 target_link_libraries(kpcbot PRIVATE kpcnav bcrypt winmm)

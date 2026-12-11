@@ -1,0 +1,24 @@
+# Bots on the in-game host (2026-12-11)
+
+## What changed
+
+- `client.exe` carries its own copy of the server code. Its `g_pServerMgr` (`0xacc6c`), `CreateClient` (`0x546e0`) and `RemoveClient` (`0x550b0`) sit beside `server.dll`'s in a table keyed by module hash; the record, packet and shell layouts are the same ([clients.md](../../engine/clients.md)).
+- The world name for navigation comes from the server manager at `PostStartWorld`, in both hosts.
+- `+bots N` / `+bot_skill N` (command line) and `bots=N` (ini) add bots when a multiplayer world starts.
+- Test switch `KPCBOT_HOST`: `client.exe` hosts without the menu, through the Host Game screen's own sequence (cshell.dll, [dedicated.md](../../engine/dedicated.md#scripted-host-without-the-screen-candidate-static-analysis-2026-12-11)); `+c_DisableMovies 1` skips the intro movies (shell state 3) so the menu (state 2) comes up.
+
+## Runs
+
+| Run | Result |
+|---|---|
+| Dedicated, PM01, `+bots 3 +bot_skill 4` | 3 bots join at skill 4 on world start, score |
+| Dedicated, PM03, `+bots 2` | world name from the server manager (`worlds/deathmatch/PM03`), cached graph loaded, bots score |
+| client.exe `+runworld PM01 +bots 3` (also with `+gametype 1`) | single player (game type 0): world name and graph found, no bots added, as designed |
+| client.exe `KPCBOT_HOST`, first try | access violation in `WriteToMessageFloat` called from kpcbot: `ClientDE+4` is the table's own slot, not a vtable slot (fixed) |
+| client.exe `KPCBOT_HOST=worlds/deathmatch/PM01`, `+bots 3`, 75 s | `StartGame` returns 0, shell state 2 → 5 → 1; 3 bots join (characters 0-2), 20 frags, 0 STUCK, no crash; screenshot: kill feed "Gene killed Paul", bots on the scoreboard |
+
+## Open
+
+- Hosting from the real menu by hand, with `+bots` given to psycho.exe's launch (the launcher forwards client.exe's command line).
+- `RemoveClient` on client.exe (kick, world change) not yet run.
+- Bot models are still not seen by a client (dead host view only in the screenshot).

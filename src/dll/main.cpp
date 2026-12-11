@@ -22,6 +22,8 @@ HMODULE g_server_dll;
 FARPROC WINAPI kp_get_proc_address(HMODULE module, LPCSTR name)
 {
 	FARPROC f = GetProcAddress(module, name);
+	if (reinterpret_cast<uintptr_t>(name) > 0xffff && !strcmp(name, "GetClientShellFunctions") && f)
+		kp_host_attach(module);
 	if (reinterpret_cast<uintptr_t>(name) > 0xffff)
 		return kp_wrap_export(module, name, f);
 	return f;
@@ -60,8 +62,6 @@ BOOL WINAPI kp_write_file(HANDLE h, LPCVOID buf, DWORD n, LPDWORD written, LPOVE
 				line[len] = 0;
 				if (len) {
 					kp_log("console: %s", line);
-					if (const char *w = strstr(line, "Loaded world: "))
-						kp_nav_world_loaded(w + 14);
 				}
 				len = 0;
 			} else if (p[i] != '\r') {
@@ -109,6 +109,7 @@ void attach(HMODULE self)
 	} else if (!_wcsicmp(base, L"client.exe")) {
 		hook_lookups(host, "client.exe");
 		kp_net_attach(host, "client.exe");
+		kp_bots_attach(host); // client.exe hosts with its own copy of the server code
 	} else if (!_wcsicmp(base, L"Dedicated.exe")) {
 		void *prev = kp_hook_import(host, "KERNEL32.dll", "LoadLibraryA", reinterpret_cast<void *>(kp_load_library_a));
 		kp_log("Dedicated.exe: LoadLibraryA import %s", prev ? "hooked" : "NOT FOUND");

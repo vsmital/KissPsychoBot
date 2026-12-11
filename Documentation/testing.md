@@ -13,7 +13,7 @@ Runtime tests run against the real game through `build/kpcbot-launch.exe` (from 
 | Bed | How | Use |
 |---|---|---|
 | Dedicated server | `tools\run-dedicated.ps1` with `KPCBOT_EXEC=start worlds/deathmatch/PM01` | Loader, bots without a renderer, long soak runs |
-| In-game host | `tools\run-client.ps1` (`client.exe` windowed with `+runworld`), or `kpcbot-launch.exe` then Play in psycho.exe | Bots seen by the host player |
+| In-game host | `tools\run-client.ps1 -Menu` with `KPCBOT_HOST`, or `kpcbot-launch.exe` then Host Game in psycho.exe, with `+bots N` | Bots seen by the host player |
 | Host + client | dedicated server plus one `client.exe` joining on loopback (port 42972) | What a remote player sees |
 
 ## Scripts
@@ -24,11 +24,11 @@ Runtime tests run against the real game through `build/kpcbot-launch.exe` (from 
 - `powershell -File tools\run-match.ps1 -Map 01 -Seconds 300 [-Bots 4] [-Spec 'Gene 5,Paul 1'] [-Settings 'gametype 1;teamplay 1;fraglimit 200'] [-Name m]`: a fighting match on the dedicated server with a generated server cfg (`out/cfg/<Name>.cfg`); one summary line per bot (frags, deaths, shots, weapon switches, items, STUCK reports, game type and team from the join line).
 - `powershell -File tools\run-pair.ps1 -Name <scenario> -Seconds 40 [-Exec 'bot add Gene']`: dedicated server plus one `client.exe` joining on loopback; `-Exec` lines run on the server after `start`.
 - `powershell -File tools\capture-client.ps1 -Wait 30 -Count 3 -Every 4 -Prefix <name>`: screenshots of the running client window to `out/<name>-<i>.png` (run it alongside `run-pair.ps1`).
-- `powershell -File tools\run-client.ps1 -Name <scenario> -Seconds 45 [-World worlds/deathmatch/PM01]`: the same for `client.exe` in a window. The game rewrites `autoexec.cfg` in its folder on exit; the script backs it up to `out/backup/` and restores it.
+- `powershell -File tools\run-client.ps1 -Name <scenario> -Seconds 45 [-World worlds/deathmatch/PM01 | -Menu] [-Extra '+bots 3']`: the same for `client.exe` in a window (`+runworld` is single player; `-Menu` with `KPCBOT_HOST` hosts multiplayer). The game rewrites `autoexec.cfg` in its folder on exit; the script backs it up to `out/backup/` and restores it.
 
 ## Bot settings
 
-`%LOCALAPPDATA%\kpcbot\kpcbot.ini`, optional: `skill=1..5` (default 3), `teams=2..4` (teams bots fill), `N.field=value` overrides a skill level's field (`reaction`, `aim_error`, `turn_rate`, `fire_cone`, `vision`, `awareness`, `agility`). A line that does not parse makes the whole file ignored (logged).
+`%LOCALAPPDATA%\kpcbot\kpcbot.ini`, optional: `skill=1..5` (default 3), `bots=0..15` (bots added when a multiplayer world starts), `teams=2..4` (teams bots fill), `N.field=value` overrides a skill level's field (`reaction`, `aim_error`, `turn_rate`, `fire_cone`, `vision`, `awareness`, `agility`). A line that does not parse makes the whole file ignored (logged). `+bots N` and `+bot_skill N` on the game's command line (either host) override `bots` and `skill`.
 
 Navigation graphs are cached in `%LOCALAPPDATA%\kpcbot\nav\` (delete the folder to force a rebuild). Log words to search: `STUCK` (no new route node for 10 s), `IDLE` (no route at all).
 
@@ -37,6 +37,7 @@ Navigation graphs are cached in `%LOCALAPPDATA%\kpcbot\nav\` (delete the folder 
 | Variable | Effect |
 |---|---|
 | `KPCBOT_EXEC` | Dedicated.exe: `;`-separated console lines run after `KPCBOT_EXEC_DELAY` ms (default 2000), e.g. `start worlds/deathmatch/PM01;bot add Gene;wait 5000;bot kick`; `wait <ms>` pauses; `bot add <name> [skill 1-5]` |
+| `KPCBOT_HOST` | client.exe: hosts a multiplayer game on this world (e.g. `worlds/deathmatch/PM01`) once the menu is up, as the Host Game screen does; settings from `+c_Var` (`+c_MaxPlayers 8`, `+c_FragLimit 0`); start with `run-client.ps1 -Menu -Extra '+c_DisableMovies 1 ...'`. Also logs access violations with a stack of module offsets |
 | `KPCBOT_GRAPPLEGOAL` | Percent of roaming goals a bot with a Scourge takes across a grapple link (default 15) |
 | `KPCBOT_NOFIGHT` | Bots neither look for nor fight enemies (roaming checks) |
 | `KPCBOT_DEBUGLEVEL` | Dedicated.exe: engine debug level used while hosting instead of 0 |

@@ -68,20 +68,42 @@ BotSettings load()
 			ok = v >= 2 && v <= 4;
 			out.teams = static_cast<unsigned>(v);
 		}
+		if (!_stricmp(key, "bots")) {
+			ok = v >= 0 && v <= 15;
+			out.bots = static_cast<unsigned>(v);
+		}
 	}
 	fclose(f);
 	if (!ok) {
 		kp_log("bots: %s line %d not understood: settings file ignored", path, n);
 		return s;
 	}
-	kp_log("bots: settings from %s (default skill %u)", path, out.skill);
+	kp_log("bots: settings from %s (default skill %u, bots %u)", path, out.skill, out.bots);
 	return out;
+}
+
+// The game's command line may carry `+bots N` and `+bot_skill N` (the engine sets them as console
+// variables too, which nothing reads); they override the settings file.
+void command_line(BotSettings &s)
+{
+	const char *line = GetCommandLineA();
+	for (const char *p = line; (p = strstr(p, "+bot")) != nullptr; ++p) {
+		int v = 0;
+		if (sscanf_s(p, "+bots %d", &v) == 1 && v >= 0 && v <= 15)
+			s.bots = static_cast<unsigned>(v);
+		else if (sscanf_s(p, "+bot_skill %d", &v) == 1 && v >= 1 && v <= 5)
+			s.skill = static_cast<unsigned>(v);
+	}
 }
 } // namespace
 
 const BotSettings &bot_settings()
 {
-	static BotSettings s = load();
+	static BotSettings s = [] {
+		BotSettings t = load();
+		command_line(t);
+		return t;
+	}();
 	return s;
 }
 

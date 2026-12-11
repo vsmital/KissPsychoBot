@@ -39,6 +39,5 @@ A first rule (only links between components that can come back) left no link at 
 
 ## Open
 
-- Graph cache under `%LOCALAPPDATA%\kpcbot\nav\` (the build is fast enough not to block: it runs beside the game).
 - Grapple points as a hang spot in fights; links within a component are limited to 4 per point.
-- The engine's step height (23 assumed) and the world name from somewhere other than the dedicated console line.
+- The engine's step height (23 assumed).

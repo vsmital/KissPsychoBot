@@ -17,7 +17,7 @@
 - **A bot is a virtual engine client** ([clients.md](../engine/clients.md)): `server.dll`'s own `CreateClient` with no connection, so `OnAddClient`, `OnClientEnterWorld`, scoreboard and replication are the engine's and the game's. Every engine use of the connection is null-checked. A bot carries the hello flag and, until it is in the world, the local flag (the engine's admission skips the file-list handshake for local clients); the game reads the flags only to add a single-player bit. A synthetic `HCLIENT` handed to the game alone was rejected: the engine walks its own client list.
 - **Bots talk like clients.** Every action is the message a real client sends (recorded from one), read by the game's own `OnMessage` through a message reader of ours with the engine reader's layout: `MID_PLAYER_MULTIPLAYER_INIT`, `0x15`, `MID_WEAPON_SELECTREADY` after entering; `MID_PLAYER_POSITION` (the client is authoritative for its position; the game moves the object through the engine's collision) and `MID_PLAYER_UPDATE` for aim; `MID_WEAPON_ATTACK` per shot. Our movement runs client-side physics (gravity, ground from the engine's resulting position).
 - **Commands through the engine's query.** The game asks `ServerDE` `IsCommandOn(hClient, cmd)` for Fire/Use (respawn, animation); we wrap that pointer and answer for bot clients only.
-- **Dedicated server first.** `client.exe` has the server built in at other addresses; bots there are a later lot.
+- **Dedicated server first.** `client.exe` has the server built in at other addresses; bots there are a later lot (done 2026-12-11, below).
 
 ## Decisions from M3 (2026-12-10)
 
@@ -53,3 +53,10 @@
 2. What are KPC's three extra server shell callbacks (18 vs Blood 2's 15)?
 3. The engine's step height and terminal velocity (in `client.exe`, not `cshell.dll`); bots assume step 23 (half the body height) and fall at most 2000.
 4. Characters differ in strength through their melee weapons (game data); Twister and BeastClaws bots score below Thornblade and Punisher bots. Choosing characters by skill or setting is open.
+
+## Decisions for the in-game host (2026-12-11)
+
+- **One bot code, two server copies.** The bot code keys the server code by module hash: `server.dll` (Dedicated.exe) or `client.exe` itself, each with its own `g_pServerMgr`, `CreateClient` and `RemoveClient`; record, packet and shell layouts are the same ([clients.md](../engine/clients.md)).
+- **The world name comes from the server manager** (`[[g_pServerMgr+0x1a4]]+0x16`), read at the shell's `PostStartWorld` in both hosts; the dedicated console line is no longer used.
+- **Bots are added by count when a multiplayer world starts**: `+bots N` and `+bot_skill N` on the game's command line, or `bots=N` in the ini; bots already in stay across worlds, missing ones are added up to N. Single player (game type 0) gets none.
+- **Hosting from the menu is the player's**; tests host through a test switch (`KPCBOT_HOST`) that makes the Host Game screen's own `StartGame` call.

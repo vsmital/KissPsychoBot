@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <unordered_set>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -18,11 +19,19 @@
 
 namespace
 {
-// server.dll build 93178237... (kpc-3a03f879), RVAs.
-constexpr char kServerBuild[] = "93178237bf15f09b5f9316232309d30df623a9c62cc296874dd83c51aa5e40bf";
-constexpr uintptr_t kServerGlobal = 0x4e3d0; // CServerMgr *
-constexpr uintptr_t kCreateClient = 0x1e3df; // cdecl Client *(server, conn, isLocal)
-constexpr uintptr_t kRemoveClient = 0x1e94b; // cdecl void(server, client)
+// The server code: server.dll (Dedicated.exe) or its copy built into client.exe (the in-game host);
+// same record and packet layouts (Documentation/engine/clients.md). RVAs of build kpc-3a03f879.
+struct ServerCode {
+	const char *module, *sha256;
+	uintptr_t global;        // CServerMgr *
+	uintptr_t create_client; // cdecl Client *(server, conn, isLocal)
+	uintptr_t remove_client; // cdecl void(server, client)
+};
+constexpr ServerCode kServerCodes[] = {
+    {"server.dll", "93178237bf15f09b5f9316232309d30df623a9c62cc296874dd83c51aa5e40bf", 0x4e3d0, 0x1e3df, 0x1e94b},
+    {"client.exe", "16131ccf2f80a7569a347f8311158b38bab816e6d08a0c1d9a6e861df472f156", 0xacc6c, 0x546e0, 0x550b0},
+};
+constexpr int kWorldFile = 0x1a4; // CServerMgr: current world file entry; its name at +0x16 ("worlds/x/PM01.dat")
 // CServerMgr
 constexpr int kClientList = 0x2f8; // sentinel node; first node at +0x2fc (node+4 = next, node+8 = client)
 // Client record (0x2d8 bytes)
@@ -104,6 +113,7 @@ struct Bot {
 };
 
 HMODULE g_engine;
+const ServerCode *g_code;
 Bot g_bots[16];
 
 template <typename T> T &field(void *p, int off)
@@ -113,7 +123,7 @@ template <typename T> T &field(void *p, int off)
 
 void *server()
 {
-	return g_engine ? *reinterpret_cast<void **>(reinterpret_cast<uintptr_t>(g_engine) + kServerGlobal) : nullptr;
+	return g_engine ? *reinterpret_cast<void **>(reinterpret_cast<uintptr_t>(g_engine) + g_code->global) : nullptr;
 }
 
 bool listed(void *srv, void *client)
@@ -126,15 +136,54 @@ bool listed(void *srv, void *client)
 }
 } // namespace
 
-void kp_bots_attach(HMODULE server_dll)
+void kp_bots_attach(HMODULE module)
 {
 	char hex[65];
-	if (!kp_sha256_module(server_dll, hex) || strcmp(hex, kServerBuild)) {
-		kp_log("bots: server.dll build unknown, bots disabled");
+	if (!kp_sha256_module(module, hex)) {
+		kp_log("bots: cannot hash the server module, bots disabled");
 		return;
 	}
-	g_engine = server_dll;
-	kp_log("bots: server.dll known");
+	for (auto &c : kServerCodes)
+		if (!strcmp(hex, c.sha256)) {
+			g_engine = module;
+			g_code = &c;
+			kp_log("bots: server code of %s known", c.module);
+			return;
+		}
+	kp_log("bots: server module build %s unknown, bots disabled", hex);
+}
+
+// The loaded world's name ("worlds/deathmatch/PM01"), from the server manager; empty before a world.
+bool world_file(char *out, size_t n)
+{
+	void *srv = server();
+	if (!srv)
+		return false;
+	__try {
+		void *entry = field<void *>(srv, kWorldFile);
+		void *rec = entry ? *static_cast<void **>(entry) : nullptr;
+		if (!rec)
+			return false;
+		const char *name = static_cast<const char *>(rec) + 0x16;
+		uint16_t len = field<uint16_t>(rec, 0x14);
+		if (len < 2 || len > n || name[len - 1])
+			return false;
+		memcpy(out, name, len);
+		return true;
+	} __except (EXCEPTION_EXECUTE_HANDLER) {
+		return false;
+	}
+}
+
+std::string kp_bots_world_name()
+{
+	char name[264];
+	if (!world_file(name, sizeof name))
+		return {};
+	std::string s = name;
+	if (s.size() > 4 && !_stricmp(s.c_str() + s.size() - 4, ".dat"))
+		s.resize(s.size() - 4);
+	return s;
 }
 
 bool kp_bot_add(const char *name, unsigned skill, char *msg, size_t n)
@@ -170,7 +219,7 @@ bool kp_bot_add(const char *name, unsigned skill, char *msg, size_t n)
 	float one = 1.0f;
 	memcpy(b->data + 0x108, &one, 4);
 	using CreateFn = void *(__cdecl *)(void *, void *, int);
-	void *c = reinterpret_cast<CreateFn>(reinterpret_cast<uintptr_t>(g_engine) + kCreateClient)(srv, nullptr, 0);
+	void *c = reinterpret_cast<CreateFn>(reinterpret_cast<uintptr_t>(g_engine) + g_code->create_client)(srv, nullptr, 0);
 	if (!c) {
 		_snprintf_s(msg, n, _TRUNCATE, "CreateClient failed");
 		return false;
@@ -193,7 +242,7 @@ int kp_bot_kick_all()
 			continue;
 		if (srv && listed(srv, b.client)) {
 			using RemoveFn = void(__cdecl *)(void *, void *);
-			reinterpret_cast<RemoveFn>(reinterpret_cast<uintptr_t>(g_engine) + kRemoveClient)(srv, b.client);
+			reinterpret_cast<RemoveFn>(reinterpret_cast<uintptr_t>(g_engine) + g_code->remove_client)(srv, b.client);
 			k++;
 		}
 		b.client = nullptr;
@@ -1416,8 +1465,48 @@ void kp_bots_on_enter(void *client, void *player)
 		}
 }
 
+bool g_world_started;
+
+void kp_bots_world_started()
+{
+	g_world_started = true;
+	std::string world = kp_bots_world_name();
+	kp_log("bots: world %s", world.empty() ? "(name not found)" : world.c_str());
+	if (!world.empty())
+		kp_nav_world_loaded(world.c_str());
+}
+
+// Bots configured by `+bots N` or `bots=N` (brain.cpp), added on the first Update of a multiplayer world
+// up to N in all (bots already in from an earlier world stay).
+void add_configured_bots()
+{
+	g_world_started = false;
+	unsigned want = bot_settings().bots, have = 0;
+	if (!want || !game_type())
+		return;
+	for (Bot &b : g_bots)
+		have += b.client != nullptr;
+	static const char *const names[] = {"Gene", "Paul", "Ace", "Peter", "Tommy", "Eric", "Vinnie", "Bruce",
+	                                    "Mark", "Bob", "Eddie", "Sean", "Carl", "Dave", "Lou"};
+	for (unsigned i = 0; have < want && i < 15; ++i) {
+		bool used = false;
+		for (Bot &b : g_bots)
+			used |= b.client && !strcmp(b.name, names[i]);
+		if (used)
+			continue;
+		char msg[160];
+		bool ok = kp_bot_add(names[i], 0, msg, sizeof msg);
+		kp_log("bots: %s", msg);
+		if (!ok)
+			break;
+		++have;
+	}
+}
+
 void kp_bots_update(float dt)
 {
+	if (g_world_started)
+		add_configured_bots();
 	void *srv = server();
 	if (!srv)
 		return;

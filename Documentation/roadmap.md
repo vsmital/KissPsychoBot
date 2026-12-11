@@ -59,4 +59,4 @@ Teams from the game's own assignment, friendly-fire avoidance, regrouping; Conqu
 
 ## M6 release
 
-README, `+bots N` / `+bot_skill` on the dedicated command line and a host-side command, packaging of launcher and DLL. Check: a fresh install played from the README alone.
+README, `+bots N` / `+bot_skill` on the command line (done for both hosts 2026-12-11, with bots on the in-game host: [report](implementation/reports/m6_ingame_host.md)), packaging of launcher and DLL. Check: a fresh install played from the README alone.

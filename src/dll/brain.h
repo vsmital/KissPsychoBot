@@ -21,6 +21,7 @@ struct BotSettings {
 	BotSkillTable skills;
 	unsigned skill = 3;
 	unsigned teams = 2; // team games: bots join the emptiest of the first `teams` teams (2..4)
+	unsigned bots = 0;  // bots added when a multiplayer world starts (0..15)
 };
 const BotSettings &bot_settings(); // loaded once; a bad file keeps the defaults and is logged
 

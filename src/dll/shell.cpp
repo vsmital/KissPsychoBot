@@ -75,6 +75,7 @@ void __cdecl kp_post_start_world(void *shell)
 {
 	kp_log("shell PostStartWorld");
 	g_post_start(shell);
+	kp_bots_world_started();
 }
 
 void *__cdecl kp_client_enter_world(void *shell, void *client, void *data, uint32_t len)

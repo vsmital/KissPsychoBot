@@ -91,6 +91,37 @@ Feasible with the engine's own function and **no dummy connection**: pass `conn 
 
 Open: whether object.lto treats `CIF_LOCAL` specially; the exact meaning of msgs 6, 8, 10, 13; whether the server file list (`server+0x794`) is non-empty on stock DM maps (pending files block a non-local client); the game's client-data format (players.md).
 
-client.exe (server built in) has the same strings: "New client, id" referenced at `0x549de`, "OnClientEnterWorld returned NULL!" at `0x53da1`, "Removing client, id" at `0x550cf` (byte scans; client.exe not yet imported in Ghidra).
+## World name
+
+`StartWorld` (`server.dll` `0x2ac86`, thiscall `(mgr, name, flags, time)`; prints "Loaded world: %s" with `name`) opens `sprintf("%s.dat", name)` through the resource manager at `mgr+0x784` (`0x22fad(mgr+0x784, path, 1, mgr+0x1a4)`) and keeps the file record at `mgr+0x1a4`. The name is not stored elsewhere in the manager.
+
+Chain (both hosts): `rec = [g_pServerMgr+0x1a4]` (NULL before the first world); `entry = [rec+0]` (hash entry); `entry+0x16` = NUL-terminated path as passed, e.g. `worlds/deathmatch/PM01.dat` (case as given); `word [entry+0x14]` = length incl. NUL. Evidence: `0x230ee` returns `0xa24c([rec],0)` = `entry+0x16`; `0xa098` copies the key to `entry+0x16`, length at `+0x14`; StartWorld itself uses this to compare the new name with the current one (`0x2acbd`). `rec+8` (word) is the file id sent in msg 6 (`0x1ed31`). Only written by StartWorld (`0x2adb7`) and zeroed by the manager init (`0x29647`); stays valid after a world ends.
+
+## client.exe (built-in server)
+
+client.exe (base `0x1ca0000`, no relocations) contains the same server code, compiled with different optimisation (FPO, inlined packet reads, SEH frames). All `candidate` (capstone reads, no run).
+
+| server.dll | client.exe | Item | Same layout | Evidence in client.exe |
+|---|---|---|---|---|
+| `.data 0x4e3d0` | `.data 0xacc6c` | `g_pServerMgr` (`+4`: `mgr+0x314`) | yes | `0x66620`: `mov [0xacc6c], ecx; add ecx, 0x314; mov [0xacc70], ecx`, called first by `NewConnectionNotify` |
+| `0x42678` | `.rdata 0x9787c` | net handler vtable | yes | slot 1 `0x58200`, slot 2 `0x58230` (`0x97880`, `0x97884`) |
+| `0x20446` | `0x58200` | `NewConnectionNotify(conn, isLocal)` thiscall | yes | `call 0x66620`; `push isLocal, conn, this; call 0x546e0; ret 8` |
+| `0x1e3df` | `0x546e0` | `CreateClient(server, conn, isLocal)` cdecl | yes | `[0xab66c]` check, `new(0x2d8)`, `rep stosd 0xb6`; `or [esi+0x2b8],2` / `or [mgr+0x198],2` (`0x547a7`); state `+0x2b0=1`, flags `|=8` (`0x547da`); `+0x84` = `0x2a060(...)`; link at `mgr+0x2f8` (`0x5490e`), `inc [mgr+0x2f4]`; `+0x2c0 = conn`, `+0x2a4 = 0`, `+0x2ac` id < 255 (`0x54972`..`0x549b7`); `+0x2d4`; log `0x549dd`; `call [[mgr+0x328]+8]` (`0x549ef`); msgs 4, `0xc` via `0x595b0`; `0x552a0(mgr, c, 1)` |
+| `0x1e94b` | `0x550b0` | `RemoveClient(server, client)` cdecl | yes | log `0x550ce`; `test [esi+0x2b8],2` → `and [mgr+0x198],~2` (`0x55147`); `0x552a0(...,0)`; `call [[mgr+0x328]+0xc]` (`0x5516f`); unlink, `dec [mgr+0x2f4]`, free `0x551a0` |
+| `0x4db8c` | `.data 0xab66c` | `ForceRemote` console variable | yes | cvar table `.data 0xa1ce4` → "ForceRemote", `0xa1cec` → `0xab66c` (server.dll `0x45eec`/`0x45ef4`); read at `0x5473c` (CreateClient), `0x16480`, `0x3d980` (local driver sets `conn+0x60 = 1` at `0x3d98f`) |
+| `0x1eb08` | `0x552a0` | `SetClientState` | yes | `+0x2b0`; 3 → `0x55310` + `0x55390`; leaving 3 → `0x556b0` |
+| `0x1eb5f` | `0x55310` | `CanEnterWorld` | yes | `[mgr+0x190] != 0` → 0; then `+0x2b8` `0x100`, `2`, `1` (no log string in client.exe) |
+| `0x1ec0f` | `0x55390` | `ConnectClientToWorld` | yes | `+0x2b0 = 1→2` (`0x55665`), `+0x2b4 = 0` (`0x5566b`); extra: local client (`flag 2`) stores `[mgr+0x19c]` in client global `0xaacd8` (`0x5542f`) |
+| `0x1dd92` | `0x53c00` | `PutClientInWorld` | yes | `+0x2b4` 1/2/3 (`0x53c2a`, `0x53d1d`, `0x53d2d`); `call [[mgr+0x328]+0x10](shell, c, [c+0xc], [c+0x10])` (`0x53d86`..`0x53d96`); `+0x2a4 = ret+8` (`0x53de1`) |
+| `0x21601` | `0x5adc0` | `OnHello` (msg 5) | yes | `+0x10` = len, `+0x0c` = `new(len)` (`0x5ae42`, `0x5ae56`); `+0x2b8 |= 0x100` (`0x5ae66`) |
+| `0x215d5` | `0x5ad20` | `OnEnterWorldAck` (msg 9) | yes | `+0x2b4 = 1` / `3` (`0x5ada0`, `0x5adb3`) |
+| `0x2158a` | `0x5aca0` | msg 11 → `OnMessage` | yes | trailing byte from packet end `+0x38` (inlined `0x216ae`); `call [[mgr+0x328]+0x24](shell, c, id, msg+8)` (`0x5ad08`) |
+| `0x2763f` / `0x27652` | `0x61b30` / `0x61b50` | `ServerDE` Set/GetClientUserData | yes | `[c+0x2a8]` |
+| `0x2ac86` | `0x671c0` | `StartWorld` | yes | `mgr+0x19c`, `+0x1a4`, `+0x784` (`0x671fb`..`0x6721a`), `+0x190` (`0x67269`); log at `0x67406`; `0x5cf00(mgr+0x784, path, 1, mgr+0x1a4)` (`0x67305`) |
+| `0x230ee` / `0xa24c` | `0x5d090` / `0x24500` | file record name | yes | `[rec]` → `entry+0x16`, length `word entry+0x14` |
+| `0x1da4f` | `0x4f370` | `CPacket::ReadString` (thiscall packet) | yes | `+0x3c` pos, `+0x3a` end, `+0x58` buffer, `+0x5c` size |
+| `0x42464` | `.rdata 0x97b28` | reader vtable (ctor `0x13f2c` / `0x3b7c0`) | yes | 16 slots; `+4` byte `0x3b810`, `+8` word `0x3b8c0`, `+0xc` dword `0x3b970`, `+0x10` float `0x3ba20`, `+0x14` string `0x3bad0` (→ `0x4f370`), `+0x20` vector `0x3bd90`, `+0x28` compressed position `0x3bf70` (uses reader `+4`); all read packet `[reader+8]`: bound `+0x38` length and `+0x5c` size, pos `+0x3c`, error flag `+0x44 |= 2` |
+
+CreateClient differences: none for `conn = NULL`. No max-client or single-local-client check in either copy (client.exe only inlines the message writes and adds an overflow log). The only client.exe-only behaviour found is the `0xaacd8` world publish for a local (flag 2) client in `ConnectClientToWorld` (global read by client code at `0x15d18`); a non-local bot (flag 2 clear) never reaches it.
 
 Addresses and their status: [symbols.md](symbols.md).
