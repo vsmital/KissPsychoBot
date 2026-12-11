@@ -39,5 +39,5 @@ A first rule (only links between components that can come back) left no link at 
 
 ## Open
 
-- Grapple points as a hang spot in fights; links within a component are limited to 4 per point.
+- Links within a component are limited to 4 per point. (Grapple points as a hang spot in fights: closed 2026-12-11, not done, see the [contract](../../contracts/bot_contracts.md).)
 - The engine's step height (23 assumed).
