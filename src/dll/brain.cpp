@@ -82,11 +82,16 @@ BotSettings load()
 	return out;
 }
 
-// The game's command line may carry `+bots N` and `+bot_skill N` (the engine sets them as console
-// variables too, which nothing reads); they override the settings file.
+// `+bots N` and `+bot_skill N` on the game's command line, or on kpcbot-launch's (KPCBOT_ARGS: psycho.exe
+// builds client.exe's command line itself), override the settings file. The engine also sets them as
+// console variables, which nothing reads.
 void command_line(BotSettings &s)
 {
-	const char *line = GetCommandLineA();
+	static char args[2048];
+	_snprintf_s(args, _TRUNCATE, "%s ", GetCommandLineA());
+	size_t n = strlen(args);
+	GetEnvironmentVariableA("KPCBOT_ARGS", args + n, static_cast<DWORD>(sizeof args - n));
+	const char *line = args;
 	for (const char *p = line; (p = strstr(p, "+bot")) != nullptr; ++p) {
 		int v = 0;
 		if (sscanf_s(p, "+bots %d", &v) == 1 && v >= 0 && v <= 15)

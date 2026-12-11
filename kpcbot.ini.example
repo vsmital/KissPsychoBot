@@ -1,0 +1,16 @@
+# kpcbot settings: copy to %LOCALAPPDATA%\kpcbot\kpcbot.ini and edit.
+# A line kpcbot does not understand makes it ignore the whole file (see kpcbot.log).
+
+# Bots kept in a multiplayer game (0..15); +bots N on the command line overrides it.
+bots = 4
+
+# Default skill, 1 (weak) .. 5 (strong); +bot_skill N overrides it.
+skill = 3
+
+# Team games: bots join the emptiest of the first N teams (2..4).
+teams = 2
+
+# Per skill level (1..5): reaction (s), aim_error, turn_rate, fire_cone, vision (units),
+# awareness (0..1), agility (0..1). For example:
+# 3.reaction = 0.5
+# 5.vision = 5000

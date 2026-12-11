@@ -19,7 +19,18 @@
 | client.exe `KPCBOT_HOST`, `KPCBOT_SPECTATE=1`, `+bots 6`, 75 s | 57 frags, no crash; the host player stays up (bots ignore it, it respawns at once when killed by splash). Bot models seen: running, aiming, gibbed, with shot trails (crop kept outside git, `out/view-0-zoom.png`) |
 | client.exe `KPCBOT_HOST=worlds/deathmatch/PM01`, `+bots 3`, 75 s | `StartGame` returns 0, shell state 2 → 5 → 1; 3 bots join (characters 0-2), 20 frags, 0 STUCK, no crash; screenshot: kill feed "Gene killed Paul", bots on the scoreboard |
 
+## Release
+
+- The launcher finds the game by `--game`, `KPCBOT_GAME`, its own folder, then the uninstall entry `Kiss - Psycho Circus` (`InstallLocation`, else the folder of `UninstallString`); no built-in path. Starting psycho.exe it passes its arguments to the DLL as `KPCBOT_ARGS`, so `+bots` reaches client.exe.
+- `tools\package.ps1` zips `kpcbot-launch.exe`, `kpcbot.dll` (imports only system DLLs), README, LICENSE, NOTICE and `kpcbot.ini.example`.
+
+| Run | Result |
+|---|---|
+| Dedicated without `--game` | game found through the uninstall entry (`D:\Games\Kiss - Psycho Circus`), `+bots 2 +bot_skill 5` |
+| client.exe hosted PM02, `KPCBOT_ARGS='+bots 3 +bot_skill 2'` (no `+bots` on its command line) | 3 bots at skill 2 |
+| Zip unpacked to `out\fresh`, example ini copied in place, `--dedicated -nogamespy +bot_skill 4`, PM04 | 4 bots (ini) at skill 4 (command line), 16 frags in 35 s |
+
 ## Open
 
-- Hosting from the real menu by hand, with `+bots` given to psycho.exe's launch (the launcher forwards client.exe's command line).
+- Hosting from the real menu by hand through psycho.exe (`kpcbot-launch.exe +bots 4`, the README's first case): needs a person or window access.
 - A world change on the in-game host with bots in (the dedicated server keeps them across worlds).

@@ -10,7 +10,7 @@ Only the user accepts a milestone. A lot is done when its check has run, not whe
 | M3 | Navigation: graph generated per map, routes followed by the bot | Done, awaiting acceptance ([report](implementation/reports/m3_navigation.md)); graph cache done; the DM maps have no movers (PM02's doors are skybox scenery); grapples used; no DM water deep enough to swim |
 | M4 | Deathmatch brain: sight, aim, fire, weapon choice, items, respawn, skill | Done, awaiting acceptance ([report](implementation/reports/m4_m5_brain.md)) |
 | M5 | Teamplay and Conquer | Done, awaiting acceptance ([report](implementation/reports/m4_m5_brain.md)) |
-| M6 | Release: README, host options, packaging | |
+| M6 | Release: README, host options, packaging | Done except the psycho.exe launch by hand, awaiting acceptance ([report](implementation/reports/m6_ingame_host.md#release)) |
 
 ## M1 loader
 
@@ -59,4 +59,4 @@ Teams from the game's own assignment, friendly-fire avoidance, regrouping; Conqu
 
 ## M6 release
 
-README, `+bots N` / `+bot_skill` on the command line (done for both hosts 2026-12-11, with bots on the in-game host: [report](implementation/reports/m6_ingame_host.md)), packaging of launcher and DLL. Check: a fresh install played from the README alone.
+README, `+bots N` / `+bot_skill` on the command line (done for both hosts 2026-12-11, with bots on the in-game host: [report](implementation/reports/m6_ingame_host.md)), packaging of launcher and DLL (`tools\package.ps1`). Check: a fresh install played from the README alone.

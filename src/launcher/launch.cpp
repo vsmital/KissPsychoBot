@@ -1,5 +1,9 @@
 // kpcbot-launch.exe [--dedicated | --client] [--game DIR] [game arguments...]
 //
+// The game folder: --game, else KPCBOT_GAME, else this program's folder if it holds psycho.exe, else
+// the game's uninstall entry in the registry. Starting psycho.exe, the arguments go to the DLL as KPCBOT_ARGS, so
+// +bots N / +bot_skill N reach client.exe when psycho.exe builds its command line.
+//
 // Default: starts psycho.exe (the game's launcher) with kpcbot.dll; the DLL follows it into
 // client.exe, so the game keeps the command line psycho.exe builds. --dedicated starts
 // Dedicated.exe in this console; --client starts client.exe directly with the given arguments.
@@ -53,6 +57,29 @@ static std::wstring quote(const std::wstring &a)
 	return q + L"\"";
 }
 
+// The folder of the game's uninstaller, from its uninstall entry ("Kiss - Psycho Circus").
+static std::wstring registry_game()
+{
+	const wchar_t *keys[] = {L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Kiss - Psycho Circus",
+	                         L"SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Kiss - Psycho Circus"};
+	for (const wchar_t *k : keys)
+		for (const wchar_t *value : {L"InstallLocation", L"UninstallString"}) {
+			wchar_t buf[MAX_PATH] = L"";
+			DWORD n = sizeof buf;
+			if (RegGetValueW(HKEY_LOCAL_MACHINE, k, value, RRF_RT_REG_SZ, nullptr, buf, &n) ||
+			    !buf[0])
+				continue;
+			std::wstring p = buf;
+			if (!p.empty() && p[0] == L'"')
+				p = p.substr(1, p.find(L'"', 1) - 1);
+			if (!wcscmp(value, L"UninstallString"))
+				p = dir_of(p);
+			if (file_exists(p + L"\\psycho.exe"))
+				return p;
+		}
+	return {};
+}
+
 int wmain(int argc, wchar_t **argv)
 {
 	wchar_t self[MAX_PATH];
@@ -78,8 +105,14 @@ int wmain(int argc, wchar_t **argv)
 		else
 			args += L" " + quote(a);
 	}
+	if (game.empty() && file_exists(dir_of(self) + L"\\psycho.exe"))
+		game = dir_of(self);
 	if (game.empty())
-		game = L"D:\\games\\Kiss - Psycho Circus";
+		game = registry_game();
+	if (game.empty())
+		fail(L"game folder not found; pass --game DIR or set KPCBOT_GAME");
+	if (mode == PSYCHO)
+		SetEnvironmentVariableW(L"KPCBOT_ARGS", args.c_str());
 	const wchar_t *exe_name = mode == DEDICATED ? L"Dedicated.exe" : mode == CLIENT ? L"client.exe" : L"psycho.exe";
 	std::wstring exe = game + L"\\" + exe_name;
 	if (!file_exists(exe))

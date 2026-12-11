@@ -24,6 +24,7 @@ Runtime tests run against the real game through `build/kpcbot-launch.exe` (from 
 - `powershell -File tools\run-match.ps1 -Map 01 -Seconds 300 [-Bots 4] [-Spec 'Gene 5,Paul 1'] [-Settings 'gametype 1;teamplay 1;fraglimit 200'] [-Name m]`: a fighting match on the dedicated server with a generated server cfg (`out/cfg/<Name>.cfg`); one summary line per bot (frags, deaths, shots, weapon switches, items, STUCK reports, game type and team from the join line).
 - `powershell -File tools\run-pair.ps1 -Name <scenario> -Seconds 40 [-Exec 'bot add Gene']`: dedicated server plus one `client.exe` joining on loopback; `-Exec` lines run on the server after `start`.
 - `powershell -File tools\capture-client.ps1 -Wait 30 -Count 3 -Every 4 -Prefix <name>`: screenshots of the running client window to `out/<name>-<i>.png` (run it alongside `run-pair.ps1`).
+- `powershell -File tools\package.ps1`: builds and zips the release (launcher, DLL, README, LICENSE, NOTICE, `kpcbot.ini.example`) into `out\release\kpcbot-<date>.zip`.
 - `powershell -File tools\run-client.ps1 -Name <scenario> -Seconds 45 [-World worlds/deathmatch/PM01 | -Menu] [-Extra '+bots 3']`: the same for `client.exe` in a window (`+runworld` is single player; `-Menu` with `KPCBOT_HOST` hosts multiplayer). The game rewrites `autoexec.cfg` in its folder on exit; the script backs it up to `out/backup/` and restores it.
 
 ## Bot settings
