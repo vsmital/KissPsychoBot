@@ -279,11 +279,32 @@ void send_update(Bot &b)
 using IsCommandOnFn = int(__cdecl *)(void *client, int command);
 IsCommandOnFn g_is_command_on;
 
+// Test only: KPCBOT_SPECTATE=1 makes human players watchers: bots do not target them, and a dead one
+// respawns at once (as if pressing Fire), so a client can see the bots.
+bool spectate()
+{
+	static bool on = GetEnvironmentVariableA("KPCBOT_SPECTATE", nullptr, 0) != 0;
+	return on;
+}
+
+bool is_bot_player(void *player)
+{
+	for (Bot &b : g_bots)
+		if (b.client && b.player == player)
+			return true;
+	return false;
+}
+
 int __cdecl kp_is_command_on(void *client, int command)
 {
 	for (Bot &b : g_bots)
 		if (b.client && b.client == client)
 			return command == kCommandFire && b.fire_held;
+	if (spectate() && command == kCommandFire) {
+		void *p = field<void *>(client, kUserData);
+		if (p && field<uint32_t>(p, kPlayerState) != kAlive)
+			return 1;
+	}
 	return g_is_command_on(client, command);
 }
 
@@ -1123,7 +1144,8 @@ void sense(Bot &b, const KpNav *nav, float dt)
 		void *c = field<void *>(n, 8);
 		void *p = field<void *>(c, kUserData);
 		if (field<uint32_t>(c, kState) != kInWorld || !p || p == b.player ||
-		    field<uint32_t>(p, kPlayerState) != kAlive || !kp_bots_enemies(b.player, p) || no_fight)
+		    field<uint32_t>(p, kPlayerState) != kAlive || !kp_bots_enemies(b.player, p) || no_fight ||
+		    (spectate() && !is_bot_player(p)))
 			continue;
 		Vec v = object_pos(p);
 		float dx = v.x - b.pos.x, dy = v.y - b.pos.y, dz = v.z - b.pos.z;

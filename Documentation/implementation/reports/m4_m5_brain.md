@@ -55,5 +55,4 @@ After: 82 Twister holds totalling 52.7 s, 4 under 0.3 s. Twister bots now score 
 ## Open
 
 - The real size of solid models.
-- How the bots look in a client (needs a human or scripted respawn).
 - Galaxion's effect on hits is not measured (shots are sent and ammo drops).

@@ -19,6 +19,4 @@ Build `kpc-3a03f879`, dedicated server (`server.dll`), PM01. Runs in `out/runs/`
 
 ## Open
 
-- Bots on the in-game host (`client.exe` has the server code at other addresses; bots are disabled there for now).
-- Weapon switching and ranged weapons; picking up items (M4).
-- Bot movement is a straight-line walker; navigation is M3.
+All three later done: navigation (M3), weapons and items (M4), the in-game host ([m6_ingame_host.md](m6_ingame_host.md)).

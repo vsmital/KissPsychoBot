@@ -39,6 +39,7 @@ Navigation graphs are cached in `%LOCALAPPDATA%\kpcbot\nav\` (delete the folder 
 | `KPCBOT_EXEC` | Dedicated.exe: `;`-separated console lines run after `KPCBOT_EXEC_DELAY` ms (default 2000), e.g. `start worlds/deathmatch/PM01;bot add Gene;wait 5000;bot kick`; `wait <ms>` pauses; `bot add <name> [skill 1-5]` |
 | `KPCBOT_HOST` | client.exe: hosts a multiplayer game on this world (e.g. `worlds/deathmatch/PM01`) once the menu is up, as the Host Game screen does; settings from `+c_Var` (`+c_MaxPlayers 8`, `+c_FragLimit 0`); start with `run-client.ps1 -Menu -Extra '+c_DisableMovies 1 ...'`. Also logs access violations with a stack of module offsets |
 | `KPCBOT_GRAPPLEGOAL` | Percent of roaming goals a bot with a Scourge takes across a grapple link (default 15) |
+| `KPCBOT_SPECTATE` | Human players are watchers: bots do not target them, and a dead one respawns at once (to see the bots from a client) |
 | `KPCBOT_NOFIGHT` | Bots neither look for nor fight enemies (roaming checks) |
 | `KPCBOT_DEBUGLEVEL` | Dedicated.exe: engine debug level used while hosting instead of 0 |
 | `KPCBOT_NETTRACE` | Log the engine's Winsock `WSAStartup`/`socket`/`bind`/`ioctlsocket` calls |
