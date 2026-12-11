@@ -29,7 +29,7 @@ Runtime tests run against the real game through `build/kpcbot-launch.exe` (from 
 
 ## Bot settings
 
-`%LOCALAPPDATA%\kpcbot\kpcbot.ini`, optional: `skill=1..5` (default 3), `bots=0..15` (bots added when a multiplayer world starts), `teams=2..4` (teams bots fill), `N.field=value` overrides a skill level's field (`reaction`, `aim_error`, `turn_rate`, `fire_cone`, `vision`, `awareness`, `agility`). A line that does not parse makes the whole file ignored (logged). `+bots N` and `+bot_skill N` on the game's command line (either host) override `bots` and `skill`.
+`%LOCALAPPDATA%\kpcbot\kpcbot.ini`, optional: `skill=1..5` (default 3), `bots=0..15` (bots added when a multiplayer world starts), `characters=demon, starbearer` (characters taken in turn: names or 0..3; default all four), `teams=2..4` (teams bots fill), `N.field=value` overrides a skill level's field (`reaction`, `aim_error`, `turn_rate`, `fire_cone`, `vision`, `awareness`, `agility`). A line that does not parse makes the whole file ignored (logged). `+bots N`, `+bot_skill N` and `+bot_characters a,b` on the game's command line (either host) override `bots`, `skill` and `characters`.
 
 Navigation graphs are cached in `%LOCALAPPDATA%\kpcbot\nav\` (delete the folder to force a rebuild). Log words to search: `STUCK` (no new route node for 10 s), `IDLE` (no route at all).
 

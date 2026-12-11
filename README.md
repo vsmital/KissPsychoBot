@@ -30,6 +30,7 @@ then type `start worlds/deathmatch/PM01` (or another level) in the server consol
 
 - `+bots N`: bots to keep in a multiplayer game (0..15).
 - `+bot_skill N`: their skill, 1 (weak) to 5 (strong); default 3.
+- `+bot_characters demon,starbearer`: the characters bots take in turn (`starbearer`, `beastking`, `celestial`, `demon`, or 0-3); default all four. The Demon and the Starbearer fight best: the characters differ through their melee weapons.
 
 ## Console
 
@@ -37,14 +38,14 @@ In the game console or the dedicated server console:
 
 | Command | Effect |
 |---|---|
-| `bot add <name> [skill 1-5]` | add a bot |
+| `bot add <name> [skill 1-5] [character]` | add a bot (skill 0 = default) |
 | `bot kick` | remove all bots |
 | `bot list` | list the bots |
 | `bot status` | kpcbot's state |
 
 ## Settings
 
-Optional: `%LOCALAPPDATA%\kpcbot\kpcbot.ini` (see `kpcbot.ini.example`): `bots`, `skill`, `teams` (how many teams bots fill in team games), and the details of each skill level. The command line overrides `bots` and `skill`.
+Optional: `%LOCALAPPDATA%\kpcbot\kpcbot.ini` (see `kpcbot.ini.example`): `bots`, `skill`, `characters`, `teams` (how many teams bots fill in team games), and the details of each skill level. The command line overrides `bots`, `skill` and `characters`.
 
 Bots build a navigation graph per level the first time it is played (a second or a few); it is kept in `%LOCALAPPDATA%\kpcbot\nav\`.
 

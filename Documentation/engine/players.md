@@ -28,7 +28,7 @@ At `MID_PRECREATE` the player's `PreCreate` (`0xeeda0` → `0xef0c0`) applies `g
 |---|---|---|
 | +0x000 dword | +0x264 | character index (default table `0x13ff48`); 0..3 set by bots: spawn inventories 0 Thornblade, 1 BeastClaws, 2 Twister, 3 Punisher (with Fists), run 2026-12-11 |
 | +0x004 char[0x7f] | +0x1e8 (0x20 copied) | player name |
-| +0x083 char[0x81] | +0x209 (0x40 copied) | character name (default `"The Starbearer"`) |
+| +0x083 char[0x81] | +0x209 (0x40 copied) | character name (default `"The Starbearer"`); names by index in `object.lto` `0x13ff28`: 0 The Starbearer, 1 The Beast King, 2 The Celestial, 3 The Demon (order matches the spawn melee weapons, run 2026-12-11); shown in "<name>, <character name>, joined the game" |
 | +0x104 float, +0x108 float | +0x258, +0x25c | two floats, also sent by `MID_PLAYER_MULTIPLAYER_INIT` (meaning open) |
 | +0x10c dword | +0x24c | byte ≤ 8 in the MP-init message (team or colour; open) |
 

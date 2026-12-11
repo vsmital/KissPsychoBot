@@ -3,6 +3,7 @@
 #include "dll/brain.h"
 #include "dll/kpcbot.h"
 
+#include <ctype.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -68,6 +69,11 @@ BotSettings load()
 			ok = v >= 2 && v <= 4;
 			out.teams = static_cast<unsigned>(v);
 		}
+		if (!_stricmp(key, "characters")) {
+			const char *eq = strchr(line, '=');
+			ok = eq && bot_character_list(eq + 1, out);
+			continue;
+		}
 		if (!_stricmp(key, "bots")) {
 			ok = v >= 0 && v <= 15;
 			out.bots = static_cast<unsigned>(v);
@@ -98,9 +104,66 @@ void command_line(BotSettings &s)
 			s.bots = static_cast<unsigned>(v);
 		else if (sscanf_s(p, "+bot_skill %d", &v) == 1 && v >= 1 && v <= 5)
 			s.skill = static_cast<unsigned>(v);
+		else {
+			char list[128];
+			if (sscanf_s(p, "+bot_characters %127s", list, (unsigned)sizeof list) == 1 && !bot_character_list(list, s))
+				kp_log("bots: +bot_characters %s not understood", list);
+		}
 	}
 }
 } // namespace
+
+namespace
+{
+const char *const kCharacterNames[4] = {"The Starbearer", "The Beast King", "The Celestial", "The Demon"}; // object.lto 0x13ff28
+}
+
+const char *bot_character_name(int character)
+{
+	return character >= 0 && character < 4 ? kCharacterNames[character] : "No Title";
+}
+
+int bot_character(const char *text)
+{
+	char t[64];
+	size_t n = 0;
+	for (const char *p = text; *p && n < sizeof t - 1; ++p)
+		if (*p != ' ' && *p != '\t')
+			t[n++] = static_cast<char>(tolower(static_cast<unsigned char>(*p)));
+	t[n] = 0;
+	if (n == 1 && t[0] >= '0' && t[0] <= '3')
+		return t[0] - '0';
+	const char *p = !strncmp(t, "the", 3) && n > 3 ? t + 3 : t;
+	static const char *const keys[4] = {"starbearer", "beastking", "celestial", "demon"};
+	for (int i = 0; i < 4; ++i)
+		if (!strcmp(p, keys[i]))
+			return i;
+	return -1;
+}
+
+bool bot_character_list(const char *text, BotSettings &s)
+{
+	char buf[256];
+	strncpy_s(buf, text, _TRUNCATE);
+	if (char *h = strchr(buf, '#'))
+		*h = 0;
+	unsigned n = 0;
+	char *next = nullptr;
+	for (char *w = strtok_s(buf, ",\r\n", &next); w; w = strtok_s(nullptr, ",\r\n", &next)) {
+		while (*w == ' ' || *w == '\t')
+			++w;
+		if (!*w)
+			continue;
+		int c = bot_character(w);
+		if (c < 0 || n >= s.characters.size())
+			return false;
+		s.characters[n++] = c;
+	}
+	if (!n)
+		return false;
+	s.character_count = n;
+	return true;
+}
 
 const BotSettings &bot_settings()
 {

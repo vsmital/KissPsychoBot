@@ -187,7 +187,7 @@ std::string kp_bots_world_name()
 	return s;
 }
 
-bool kp_bot_add(const char *name, unsigned skill, char *msg, size_t n)
+bool kp_bot_add(const char *name, unsigned skill, char *msg, size_t n, int character_wanted)
 {
 	void *srv = server();
 	if (!g_code) {
@@ -218,10 +218,14 @@ bool kp_bot_add(const char *name, unsigned skill, char *msg, size_t n)
 		return false;
 	}
 	*b = Bot{};
-	// Character (client data +0, player +0x264) by slot, so bots cover all four: each starts with its own
-	// melee weapon and can pick up only its own character weapon (weapons.md, items.md).
+	// Character (client data +0, player +0x264): asked for, else the settings' list by slot (default all
+	// four in turn). Each starts with its own melee weapon and picks up only its own character weapon
+	// (weapons.md, items.md).
 	static const uint8_t melee[4] = {5, 3, 6, 4}; // Thornblade, BeastClaws, Twister, Punisher
-	uint32_t character = static_cast<uint32_t>(b - g_bots) % 4;
+	const BotSettings &set = bot_settings();
+	uint32_t character = character_wanted >= 0 && character_wanted < 4
+	                         ? static_cast<uint32_t>(character_wanted)
+	                         : static_cast<uint32_t>(set.characters[static_cast<size_t>(b - g_bots) % set.character_count]);
 	memcpy(b->data, &character, 4);
 	b->weapon = melee[character]; // MID_WEAPON_SELECTREADY after entering
 	b->goal = UINT32_MAX;
@@ -229,7 +233,7 @@ bool kp_bot_add(const char *name, unsigned skill, char *msg, size_t n)
 	b->skill = skill;
 	strncpy_s(b->name, name, _TRUNCATE);
 	strncpy_s(b->data + 4, 0x7f, name, _TRUNCATE);
-	strcpy_s(b->data + 0x83, 0x7f, "No Title");
+	strcpy_s(b->data + 0x83, 0x7f, bot_character_name(static_cast<int>(character))); // character name (players.md)
 	float one = 1.0f;
 	memcpy(b->data + 0x108, &one, 4);
 	using CreateFn = void *(__cdecl *)(void *, void *, int);
@@ -1519,7 +1523,7 @@ void kp_bots_world_started()
 		b.skill = keep.skill;
 		memcpy(b.name, keep.name, sizeof b.name);
 		memcpy(b.data, keep.data, sizeof b.data);
-		b.weapon = melee[static_cast<size_t>(&b - g_bots) % 4];
+		b.weapon = melee[*reinterpret_cast<uint32_t *>(b.data) % 4];
 		b.goal = UINT32_MAX;
 		b.item_goal = -1;
 		b.new_world = true;
@@ -1643,7 +1647,17 @@ void kp_bot_command(int argc, const char *const *argv, void (*print)(const char 
 	} else if (!_stricmp(sub, "add")) {
 		char msg[256];
 		unsigned skill = argc > 3 ? strtoul(argv[3], nullptr, 10) : 0;
-		kp_bot_add(argc > 2 ? argv[2] : "Bot", skill <= 5 ? skill : 5, msg, sizeof msg);
+		int character = -1;
+		if (argc > 4) {
+			char rest[128] = "";
+			for (int i = 4; i < argc; ++i)
+				strncat_s(rest, argv[i], _TRUNCATE);
+			character = bot_character(rest);
+		}
+		if (argc > 4 && character < 0)
+			_snprintf_s(msg, _TRUNCATE, "unknown character '%s' (starbearer, beastking, celestial, demon or 0-3)", argv[4]);
+		else
+			kp_bot_add(argc > 2 ? argv[2] : "Bot", skill <= 5 ? skill : 5, msg, sizeof msg, character);
 		_snprintf_s(out, _TRUNCATE, "kpcbot: %s", msg);
 	} else if (!_stricmp(sub, "kick")) {
 		_snprintf_s(out, _TRUNCATE, "kpcbot: %d bots removed", kp_bot_kick_all());
@@ -1652,7 +1666,7 @@ void kp_bot_command(int argc, const char *const *argv, void (*print)(const char 
 		kp_bots_status(list, sizeof list);
 		_snprintf_s(out, _TRUNCATE, "kpcbot: bots: %s", list[0] ? list : "none");
 	} else {
-		_snprintf_s(out, _TRUNCATE, "kpcbot: unknown subcommand '%s' (try: bot status|add <name> [skill 1-5]|list|kick)", sub);
+		_snprintf_s(out, _TRUNCATE, "kpcbot: unknown subcommand '%s' (try: bot status|add <name> [skill 1-5] [character]|list|kick)", sub);
 	}
 	print(out);
 }

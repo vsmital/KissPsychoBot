@@ -7,6 +7,10 @@ bots = 4
 # Default skill, 1 (weak) .. 5 (strong); +bot_skill N overrides it.
 skill = 3
 
+# Characters bots take in turn: starbearer, beastking, celestial, demon (or 0..3), comma-separated.
+# Default all four; the Demon and the Starbearer are the strongest fighters.
+# characters = demon, starbearer
+
 # Team games: bots join the emptiest of the first N teams (2..4).
 teams = 2
 

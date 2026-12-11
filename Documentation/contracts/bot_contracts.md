@@ -52,7 +52,7 @@
 1. Do the DM worlds carry AI `NodeLink`/`NodeVolume` objects that could seed navigation?
 2. What are KPC's three extra server shell callbacks (18 vs Blood 2's 15)?
 3. The engine's step height and terminal velocity (in `client.exe`, not `cshell.dll`); bots assume step 23 (half the body height) and fall at most 2000.
-4. Characters differ in strength through their melee weapons (game data); Twister and BeastClaws bots score below Thornblade and Punisher bots. Choosing characters by skill or setting is open.
+4. Characters differ in strength through their melee weapons (game data): Celestial (Twister) and Beast King (BeastClaws) bots score below Starbearer (Thornblade) and Demon (Punisher) bots. Settled 2026-12-11 as a setting, not a play change: `characters=` / `+bot_characters` / `bot add … [character]` choose them; the default stays all four in turn ([report](../implementation/reports/m4_m5_brain.md#characters-2026-12-11)).
 
 ## Decisions for the in-game host (2026-12-11)
 

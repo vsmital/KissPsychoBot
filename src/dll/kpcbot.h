@@ -33,7 +33,8 @@ void kp_shell_message(void *client, uint8_t id, void *reader);
 void kp_bots_attach(HMODULE server_dll);
 void kp_host_attach(HMODULE cshell); // client.exe: `bot` console command; test only: KPCBOT_HOST=<world> hosts
 void kp_bots_world_started(); // shell PostStartWorld: queue the configured bots (added on the next Update)
-bool kp_bot_add(const char *name, unsigned skill, char *msg, size_t n); // skill 0: the settings default
+// skill 0: the settings default; character -1: the settings' list by slot (brain.h)
+bool kp_bot_add(const char *name, unsigned skill, char *msg, size_t n, int character = -1);
 int kp_bot_kick_all();
 void kp_bot_command(int argc, const char *const *argv, void (*print)(const char *)); // `bot` console command
 void kp_bots_update(float dt);

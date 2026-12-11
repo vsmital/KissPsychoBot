@@ -52,6 +52,14 @@ The Twister is the weakest melee weapon by the game's data (`EXTERNAL_DATA.TXT`:
 
 After: 82 Twister holds totalling 52.7 s, 4 under 0.3 s. Twister bots now score like BeastClaws bots; the rest of the gap is the weapon.
 
+## Characters (2026-12-11)
+
+8 bots (two per character), PM01, 5 minutes, skill 3: frags by character Starbearer 121, Beast King 81, Celestial 46, Demon 135. Every respawn starts with only the character's melee weapon; the Celestial bots fight at once with the Twister and die most (116 deaths for 46 frags).
+
+Tried and dropped: "arm first" (a bot holding only melee left enemies further than 300 units to fetch gauntlets and a weapon): 1110 such decisions, frags 95 / 57 / 44 / 131, fewer in total (327 against 409) and no narrower gap. The gap is the melee weapons' game data.
+
+Done instead: characters are a setting. `characters = demon, starbearer` in the ini (names or 0..3, comma-separated, taken in turn by slot), `+bot_characters beastking,3` on the command line, `bot add <name> [skill] [character]`; default all four in turn. Bots now send their character's name (they sent "No Title"). Checked: ini demon,starbearer → characters 3,0,3,0 with spawn weapons Punisher and Thornblade; `bot add Kim 3 the celestial` → Twister; `wizard` refused; `+bot_characters beastking,3` → 1,3,1.
+
 ## Open
 
 - The real size of solid models.

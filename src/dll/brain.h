@@ -22,7 +22,15 @@ struct BotSettings {
 	unsigned skill = 3;
 	unsigned teams = 2; // team games: bots join the emptiest of the first `teams` teams (2..4)
 	unsigned bots = 0;  // bots added when a multiplayer world starts (0..15)
+	// Characters bots take in turn by slot (0 Starbearer, 1 Beast King, 2 Celestial, 3 Demon).
+	std::array<int, 16> characters = {0, 1, 2, 3};
+	unsigned character_count = 4;
 };
+// A character by name ("demon", "The Beast King", "beastking") or number 0..3; -1 if none.
+int bot_character(const char *text);
+// Parses a comma-separated list of characters into `s`; false if any is unknown.
+bool bot_character_list(const char *text, BotSettings &s);
+const char *bot_character_name(int character); // "The Starbearer" ...
 const BotSettings &bot_settings(); // loaded once; a bad file keeps the defaults and is logged
 
 // How a bot uses one weapon (Documentation/engine/weapons.md).
