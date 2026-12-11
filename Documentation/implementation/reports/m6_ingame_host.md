@@ -15,10 +15,11 @@
 | Dedicated, PM03, `+bots 2` | world name from the server manager (`worlds/deathmatch/PM03`), cached graph loaded, bots score |
 | client.exe `+runworld PM01 +bots 3` (also with `+gametype 1`) | single player (game type 0): world name and graph found, no bots added, as designed |
 | client.exe `KPCBOT_HOST`, first try | access violation in `WriteToMessageFloat` called from kpcbot: `ClientDE+4` is the table's own slot, not a vtable slot (fixed) |
+| client.exe `KPCBOT_HOST`, `+bots 2`, `KPCBOT_CEXEC` (in-game console) | `bot add Zed 5`, `bot list`, `bot kick` (3 removed via client.exe `RemoveClient`; "Gene, No Title, left the game" on screen), `bot add Kim`; no crash |
 | client.exe `KPCBOT_HOST`, `KPCBOT_SPECTATE=1`, `+bots 6`, 75 s | 57 frags, no crash; the host player stays up (bots ignore it, it respawns at once when killed by splash). Bot models seen: running, aiming, gibbed, with shot trails (crop kept outside git, `out/view-0-zoom.png`) |
 | client.exe `KPCBOT_HOST=worlds/deathmatch/PM01`, `+bots 3`, 75 s | `StartGame` returns 0, shell state 2 → 5 → 1; 3 bots join (characters 0-2), 20 frags, 0 STUCK, no crash; screenshot: kill feed "Gene killed Paul", bots on the scoreboard |
 
 ## Open
 
 - Hosting from the real menu by hand, with `+bots` given to psycho.exe's launch (the launcher forwards client.exe's command line).
-- `RemoveClient` on client.exe (kick, world change) not yet run.
+- A world change on the in-game host with bots in (the dedicated server keeps them across worlds).

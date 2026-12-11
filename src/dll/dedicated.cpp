@@ -50,27 +50,14 @@ void print(const char *fmt, ...)
 	kp_log("bot> %s", buf);
 }
 
+void print_line(const char *s)
+{
+	print("%s", s);
+}
+
 void __cdecl cmd_bot(Args *args, int, int)
 {
-	const char *sub = args->argc > 1 ? args->argv[1] : "status";
-	if (!_stricmp(sub, "status")) {
-		char status[256];
-		kp_shell_status(status, sizeof status);
-		print("kpcbot: %s", status);
-	} else if (!_stricmp(sub, "add")) {
-		char msg[256];
-		unsigned skill = args->argc > 3 ? strtoul(args->argv[3], nullptr, 10) : 0;
-		kp_bot_add(args->argc > 2 ? args->argv[2] : "Bot", skill <= 5 ? skill : 5, msg, sizeof msg);
-		print("kpcbot: %s", msg);
-	} else if (!_stricmp(sub, "kick")) {
-		print("kpcbot: %d bots removed", kp_bot_kick_all());
-	} else if (!_stricmp(sub, "list")) {
-		char list[512];
-		kp_bots_status(list, sizeof list);
-		print("kpcbot: bots: %s", list[0] ? list : "none");
-	} else {
-		print("kpcbot: unknown subcommand '%s' (try: bot status|add <name> [skill 1-5]|list|kick)", sub);
-	}
+	kp_bot_command(args->argc, args->argv, print_line);
 }
 
 // KPCBOT_EXEC (test hook): ';'-separated console lines, run KPCBOT_EXEC_DELAY ms (default 2000) after

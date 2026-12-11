@@ -1,9 +1,11 @@
-// Test only (KPCBOT_HOST=worlds/deathmatch/PM01): client.exe hosts a multiplayer game on that world
-// without the menu, doing what the Host Game screen does (cshell.dll 0x15560; Documentation/engine/
-// dedicated.md, "Scripted host without the screen"). Settings come from +c_Var on the command line.
+// client.exe's client shell (cshell.dll): the `bot` command in the in-game console, and, test only
+// (KPCBOT_HOST=worlds/deathmatch/PM01), hosting a multiplayer game on that world without the menu,
+// doing what the Host Game screen does (cshell.dll 0x15560; Documentation/engine/dedicated.md,
+// "Scripted host without the screen"). Settings come from +c_Var on the command line.
 #include "dll/kpcbot.h"
 
 #include <psapi.h>
+#include <stdlib.h>
 #include <string.h>
 
 namespace
@@ -28,6 +30,9 @@ constexpr uintptr_t kEnterLoading = 0xcdc80; // thiscall shell (bool)
 constexpr uintptr_t kLeaveLoading = 0xcdcf0; // thiscall shell (state)
 constexpr int kState = 0x1398;               // shell game state: 2 menu
 constexpr int kNetPort = 0x19c0, kMaxPlayers = 0x1918; // settings, floats
+constexpr uintptr_t kConsole = 0x1c8de0; // console interface *: vt+0x40 thiscall Register(name, cdecl fn(argc, argv))
+constexpr int kRegister = 0x40, kRun = 0x28; // vt+0x28 thiscall RunConsoleString(line) (cshell 0x2794b)
+constexpr int kPrint = 0x220; // ClientDE: print a line to the console (cshell 0xc39b2)
 
 using UpdateFn = void(__fastcall *)(void *shell, void *);
 uintptr_t g_base;
@@ -93,8 +98,87 @@ void host(void *shell)
 		reinterpret_cast<void(__fastcall *)(void *, void *, int)>(at<void *>(kLeaveLoading))(shell, nullptr, 2);
 }
 
+void console_print(const char *line)
+{
+	kp_log("bot> %s", line);
+	void *client_de = *at<void **>(kClientDE);
+	if (!client_de)
+		return;
+	char buf[600];
+	size_t n = 0;
+	for (const char *p = line; *p && n < sizeof buf - 1; ++p)
+		if (*p != '%')
+			buf[n++] = *p;
+	buf[n] = 0;
+	void *fn = static_cast<void **>(client_de)[kPrint / 4];
+	// One argument; whether the callee pops it is not known, so the stack pointer is restored either way.
+	__asm {
+		mov esi, esp
+		lea eax, buf
+		push eax
+		call fn
+		mov esp, esi
+	}
+}
+
+// The client console passes the arguments without the command's own name.
+void __cdecl cmd_bot(int argc, const char **argv)
+{
+	const char *all[16] = {"bot"};
+	int n = 1;
+	for (int i = 0; i < argc && n < 16; ++i)
+		all[n++] = argv[i];
+	kp_bot_command(n, all, console_print);
+}
+
+void register_command()
+{
+	void *console = *at<void **>(kConsole);
+	if (!console)
+		return;
+	auto reg = reinterpret_cast<void(__fastcall *)(void *, void *, const char *, void *)>((*static_cast<void ***>(console))[kRegister / 4]);
+	reg(console, nullptr, "bot", reinterpret_cast<void *>(cmd_bot));
+	kp_log("host: console command 'bot' registered");
+}
+
+// Test only: KPCBOT_CEXEC runs ';'-separated console lines once the game is in play (state 1), a line
+// "wait <ms>" pausing before the next.
+char g_exec[1024];
+char *g_exec_next;
+DWORD g_exec_at;
+
+void run_exec(void *shell)
+{
+	static bool loaded;
+	if (!loaded) {
+		loaded = true;
+		if (GetEnvironmentVariableA("KPCBOT_CEXEC", g_exec, sizeof g_exec))
+			g_exec_next = g_exec;
+	}
+	if (!g_exec_next || field<int>(shell, kState) != 1 || GetTickCount() < g_exec_at)
+		return;
+	char *line = g_exec_next;
+	char *end = strchr(line, ';');
+	g_exec_next = end ? end + 1 : nullptr;
+	if (end)
+		*end = 0;
+	if (!_strnicmp(line, "wait ", 5)) {
+		g_exec_at = GetTickCount() + strtoul(line + 5, nullptr, 10);
+		return;
+	}
+	void *console = *at<void **>(kConsole);
+	kp_log("host: console> %s", line);
+	reinterpret_cast<void(__fastcall *)(void *, void *, const char *)>((*static_cast<void ***>(console))[kRun / 4])(console, nullptr, line);
+}
+
 void __fastcall kp_client_update(void *shell, void *edx)
 {
+	run_exec(shell);
+	static bool registered;
+	if (!registered) {
+		registered = true;
+		register_command();
+	}
 	// Host once, a second after the menu is up (state 2).
 	static int last = -1;
 	if (field<int>(shell, kState) != last) {
@@ -150,15 +234,18 @@ LONG CALLBACK crash_log(EXCEPTION_POINTERS *e)
 
 void kp_host_attach(HMODULE cshell)
 {
-	if (g_base || !GetEnvironmentVariableA("KPCBOT_HOST", g_world, sizeof g_world) || !g_world[0])
+	if (g_base)
 		return;
+	if (!GetEnvironmentVariableA("KPCBOT_HOST", g_world, sizeof g_world))
+		g_world[0] = 0;
 	char hex[65];
 	if (!kp_sha256_module(cshell, hex) || strcmp(hex, kCshellBuild)) {
 		kp_log("host: cshell.dll build unknown");
 		return;
 	}
 	g_base = reinterpret_cast<uintptr_t>(cshell);
-	AddVectoredExceptionHandler(1, crash_log);
+	if (g_world[0])
+		AddVectoredExceptionHandler(1, crash_log);
 	auto slot = at<void **>(kUpdateSlot);
 	if (*slot != at<void *>(kUpdate)) {
 		kp_log("host: Update slot holds %p, not %p", *slot, at<void *>(kUpdate));
@@ -169,5 +256,5 @@ void kp_host_attach(HMODULE cshell)
 	g_update = reinterpret_cast<UpdateFn>(*slot);
 	*slot = reinterpret_cast<void *>(kp_client_update);
 	VirtualProtect(slot, sizeof *slot, old, &old);
-	kp_log("host: cshell.dll at %p, Update hooked; will host %s", (void *)cshell, g_world);
+	kp_log("host: cshell.dll at %p, Update hooked%s%s", (void *)cshell, g_world[0] ? "; will host " : "", g_world);
 }

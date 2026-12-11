@@ -20,4 +20,4 @@
 
 ## Open questions
 
-1. In-game console command (`ServerDE` console registration, as `RegisterConsoleProgram` in Blood 2): M2 P1.
+None. The in-game console command was settled 2026-12-11: `bot` is registered in cshell's own console (the client shell, not `ServerDE`), since in-game the client and the server share one process; it calls the same `kp_bot_command` as the dedicated console.

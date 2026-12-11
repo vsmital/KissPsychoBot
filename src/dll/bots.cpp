@@ -189,10 +189,23 @@ std::string kp_bots_world_name()
 bool kp_bot_add(const char *name, unsigned skill, char *msg, size_t n)
 {
 	void *srv = server();
+	if (!g_code) {
+		_snprintf_s(msg, n, _TRUNCATE, "server code build unknown: no bots");
+		return false;
+	}
 	if (!srv) {
 		_snprintf_s(msg, n, _TRUNCATE, "no server running");
 		return false;
 	}
+	if (!kp_shell() || !kp_server_de()) {
+		_snprintf_s(msg, n, _TRUNCATE, "game code not hooked (unknown object.lto build?): no bots");
+		return false;
+	}
+	for (Bot &s : g_bots)
+		if (s.client && !_stricmp(s.name, name)) {
+			_snprintf_s(msg, n, _TRUNCATE, "a bot named '%s' is already in", name);
+			return false;
+		}
 	Bot *b = nullptr;
 	for (Bot &s : g_bots)
 		if (!s.client) {
@@ -1596,4 +1609,30 @@ void kp_bots_status(char *out, size_t n)
 		if (b.client && used < n)
 			used += _snprintf_s(out + used, n - used, _TRUNCATE, "%s%s(state %u, player %p)", used ? ", " : "",
 			                    b.name, field<uint32_t>(b.client, kState), field<void *>(b.client, kPlayer));
+}
+
+// The `bot` console command of both hosts: prints each line through `print`.
+void kp_bot_command(int argc, const char *const *argv, void (*print)(const char *))
+{
+	char out[600];
+	const char *sub = argc > 1 ? argv[1] : "status";
+	if (!_stricmp(sub, "status")) {
+		char status[256];
+		kp_shell_status(status, sizeof status);
+		_snprintf_s(out, _TRUNCATE, "kpcbot: %s", status);
+	} else if (!_stricmp(sub, "add")) {
+		char msg[256];
+		unsigned skill = argc > 3 ? strtoul(argv[3], nullptr, 10) : 0;
+		kp_bot_add(argc > 2 ? argv[2] : "Bot", skill <= 5 ? skill : 5, msg, sizeof msg);
+		_snprintf_s(out, _TRUNCATE, "kpcbot: %s", msg);
+	} else if (!_stricmp(sub, "kick")) {
+		_snprintf_s(out, _TRUNCATE, "kpcbot: %d bots removed", kp_bot_kick_all());
+	} else if (!_stricmp(sub, "list")) {
+		char list[512];
+		kp_bots_status(list, sizeof list);
+		_snprintf_s(out, _TRUNCATE, "kpcbot: bots: %s", list[0] ? list : "none");
+	} else {
+		_snprintf_s(out, _TRUNCATE, "kpcbot: unknown subcommand '%s' (try: bot status|add <name> [skill 1-5]|list|kick)", sub);
+	}
+	print(out);
 }

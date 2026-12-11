@@ -31,10 +31,11 @@ void kp_shell_message(void *client, uint8_t id, void *reader);
 
 // bots.cpp: bots as engine clients without a connection (server.dll, main thread only).
 void kp_bots_attach(HMODULE server_dll);
-void kp_host_attach(HMODULE cshell); // test only: KPCBOT_HOST=<world> hosts a game from client.exe
+void kp_host_attach(HMODULE cshell); // client.exe: `bot` console command; test only: KPCBOT_HOST=<world> hosts
 void kp_bots_world_started(); // shell PostStartWorld: queue the configured bots (added on the next Update)
 bool kp_bot_add(const char *name, unsigned skill, char *msg, size_t n); // skill 0: the settings default
 int kp_bot_kick_all();
+void kp_bot_command(int argc, const char *const *argv, void (*print)(const char *)); // `bot` console command
 void kp_bots_update(float dt);
 void kp_bots_on_enter(void *client, void *player);
 void kp_bots_status(char *out, size_t n);
