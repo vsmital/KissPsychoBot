@@ -18,7 +18,7 @@ kpcbot works only with the game build it was made for; it checks `server.dll`, `
 kpcbot-launch.exe +bots 4 +bot_skill 3
 ```
 
-The game's launcher opens as usual; host a multiplayer game from the menu. The bots join when the level starts; single player gets none.
+The game's launcher opens as usual: Play, then in the game Game → Multiplayer → Host Game → Start. The bots join when the level starts; single player gets none.
 
 **Dedicated server:**
 

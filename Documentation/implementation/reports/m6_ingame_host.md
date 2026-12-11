@@ -29,8 +29,8 @@
 | Dedicated without `--game` | game found through the uninstall entry (`D:\Games\Kiss - Psycho Circus`), `+bots 2 +bot_skill 5` |
 | client.exe hosted PM02, `KPCBOT_ARGS='+bots 3 +bot_skill 2'` (no `+bots` on its command line) | 3 bots at skill 2 |
 | Zip unpacked to `out\fresh`, example ini copied in place, `--dedicated -nogamespy +bot_skill 4`, PM04 | 4 bots (ini) at skill 4 (command line), 16 frags in 35 s |
+| `out\fresh\kpcbot-launch.exe +bots 4`, psycho.exe Play, then in the game Game → Multiplayer → Host Game → Start (keyboard; the game holds the mouse) | client.exe states 3 → 2 → 5 → 1, PM01, 4 bots joined (characters 0-3), 19 frags, no crash: the README's first case works |
 
 ## Open
 
-- Hosting from the real menu by hand through psycho.exe (`kpcbot-launch.exe +bots 4`, the README's first case): needs a person or window access.
 - A world change on the in-game host with bots in (the dedicated server keeps them across worlds).
