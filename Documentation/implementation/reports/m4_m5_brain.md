@@ -89,6 +89,11 @@ The server's star picks up to 5 targets in a 45-degree cone, re-checks them 1.0 
 
 With a human in the game (`run-pair.ps1 -Setup 'startultimate 1'`, a `client.exe` joined on loopback as a watcher with `KPCBOT_SPECTATE`, `KPCBOT_MSGTRACE`, 2 Starbearer and 2 Demon bots, 180 s): the human's client sent 0x6e 56 times, naming the bots' star targets, so a real client confirms stars it sees from any shooter. With both confirmations no crash and no doubled damage: Stargaze 43 and 40 probed shots, 30 and 25 hits (28 and 24 kills); Starbearers 26 frags each, Demons 35.
 
+
+## Zero Cannon bursts (2026-12-11)
+
+A player reported that bots fire the Zero Cannon (refire 0.09 s) one shot at a time. Measured with a temporary log over 90 s, 4 bots, skill 1 (the user's ini), `startzero 1`, PM01: with an enemy in view the shot was mostly refused by the fire cone (aim error 0.07-0.26 against a limit of about 0.05; aim noise is redrawn every 0.25 s), giving 3.3 shots per 3 s. Fix: a rapid-fire weapon (refire under 0.2 s, one ammo per shot, not held or melee: only the Zero Cannon) starts a 0.5-1 s burst at its first aimed shot, with the cone widened by 0.2 rad while it lasts. Same setup: 8.8 shots per 3 s; first-shot probes hit 57 of 87 (70 of 100 before).
+
 ## Open
 
 - The real size of solid models.

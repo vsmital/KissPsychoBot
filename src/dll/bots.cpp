@@ -68,6 +68,7 @@ struct Bot {
 	uint8_t move_code;
 	bool on_ground, spawned, test_spot_done;
 	float yaw, send_timer, update_timer, log_timer, fire_timer;
+	float burst; // time left of a rapid-fire burst (Zero Cannon), as a player holds the trigger
 	uint32_t shots, last_pstate;
 	float dead_time;
 	int last_frags;
@@ -1123,6 +1124,7 @@ void select_weapon(Bot &b, uint8_t id)
 	kp_msg_deliver(b.client, kWeaponSelectReady, &m);
 	b.weapon = id;
 	b.fire_timer = 0;
+	b.burst = 0;
 	b.holding = false; // 0x2c tears a held attack down
 	b.first_shot = true;
 }
@@ -1311,6 +1313,11 @@ Vec fight(Bot &b, const KpNav *nav, const BotSkill &sk, float dt)
 	float err = fabsf(bot_angle(atan2f(aim.x, aim.z), b.view_yaw));
 	float body = atan2f(20.0f, flat > 1 ? flat : 1);
 	b.fire_timer += dt;
+	// A rapid-fire weapon (refire under 0.2 s, one ammo per shot: the Zero Cannon) is sprayed: after the
+	// first aimed shot the bot holds the trigger for 0.5-1 s while its aim stays near the target.
+	bool rapid = w && !w->melee && !w->held && w->refire < .2f && bot_ammo_per_shot(w->id) <= 1;
+	b.burst = rapid ? b.burst - dt : 0;
+	float cone = body + sk.fire_cone + (b.burst > 0 ? .2f : 0);
 	if (w && w->held) {
 		b.hold_wanted = b.enemy_seen >= sk.reaction && err < body + sk.fire_cone + .3f &&
 		                bot_weapon_score(*w, flat) > 0 && !teammate_in_line(b, from, b.enemy_pos);
@@ -1340,10 +1347,12 @@ Vec fight(Bot &b, const KpNav *nav, const BotSkill &sk, float dt)
 			kp_log("bots: '%s' starts %s at %.0f units, pitch %.2f; target health %.0f", b.name, w->name, flat,
 			       b.view_pitch, field<float>(b.enemy, kHealth));
 		}
-	} else if (w && b.enemy_seen >= sk.reaction && err < body + sk.fire_cone && bot_weapon_score(*w, flat) > 0 &&
+	} else if (w && b.enemy_seen >= sk.reaction && err < cone && bot_weapon_score(*w, flat) > 0 &&
 	    b.fire_timer >= w->refire && !teammate_in_line(b, from, b.enemy_pos) &&
 	    (w->id != 12 || galaxion_safe(b, nav, from))) {
 		b.fire_timer = 0;
+		if (rapid && b.burst <= 0)
+			b.burst = .5f + .5f * (rand() / (float)RAND_MAX);
 		float cp = cosf(b.view_pitch);
 		float health = field<float>(b.enemy, kHealth); // before: the game applies an instant hit inside fire()
 		fire(b, from, {sinf(b.view_yaw) * cp, sinf(b.view_pitch), cosf(b.view_yaw) * cp}, w->aflags);
