@@ -17,7 +17,7 @@
 
 From `dedicated.txt` (1.13):
 
-- `Dedicated.exe -exec server.cfg`, then `start [map]`. Switches: `-rez <path>` (order matters), `-nogamespy`, `-logfile`, `-debuginfo`; a function on the command line takes `-` (`-exec server.cfg`), a variable `+` (`+hostname LV-426`).
+- `Dedicated.exe -exec server.cfg`, then `start [map]`. Switches: `-rez <path>` (order matters), `-nogamespy`, `-logfile`, `-debuginfo`; a function on the command line takes `-` (`-exec server.cfg`); `+variable value` on the command line is dropped except `+gamespy_port` ([dedicated.md](dedicated.md)), so variables go in the `-exec` file or the console.
 - Functions: `start`, `stop`/`end`, `quit`, `exec`, `kick`, `kick_id`, `list_ids`, `nextlevel`, `say`, `msg`.
 - Variables: `hostname`, `maxclients` (max 16), `fraglimit`, `timelimit`, `gametype` (1 deathmatch, 2 Conquer), `teamplay` (0 off, 1 on, 2 on with friendly damage), `spawntype` (0-4), `friendlykill`, `suicide`, `maplist`, `keepitems`, `fovchange`, `start*` equipment flags, `mapname`. LithTech engine variables (e.g. `UpdateRate`) can be set from the console since 1.13.
 - Ports: `port` (default 42972), `gamespy_port` (default 42973).

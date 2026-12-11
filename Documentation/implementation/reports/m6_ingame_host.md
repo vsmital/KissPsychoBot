@@ -27,6 +27,9 @@ No world change with bots had been run on either host. On the in-game host (`KPC
 |---|---|
 | client.exe PM01;PM02, frag limit 5, `+bots 3`, 180 s | PM01 → PM02 → PM01 → PM02, bots rejoin each time, 35 frags, no crash |
 | Dedicated, `start` PM01, PM02, PM03 at 15-20 s | bots rejoin each world and score (4, 2, 12 frags) |
+| Dedicated, `"fraglimit" "3"` in the `-exec` file, 4 bots, 90 s | "hit the frag limit" five times: PM01, PM01, PM02, PM03, PM04 (the map list after the first start), bots rejoin each |
+
+`+fraglimit 3` on the dedicated command line did nothing: `Dedicated.exe` drops `+` variables other than `+gamespy_port` ([dedicated.md](../../engine/dedicated.md)). The console (`fraglimit 3` before `start`) works as well as the file; the README says so.
 
 ## Release
 

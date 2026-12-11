@@ -28,6 +28,8 @@ kpcbot-launch.exe --dedicated -nogamespy +bots 6
 
 then type `start worlds/deathmatch/PM01` (or another level) in the server console, as usual.
 
+The dedicated server ignores game settings on its command line (`+fraglimit 20` has no effect; this is the game's own behaviour). Type them in the server console before `start` (`fraglimit 20`, `maplist maplists\default_map_list.txt`), or put them in a file loaded with `-exec server.cfg`, one `"fraglimit" "20"` per line. With a frag limit the server changes level by itself and the bots follow.
+
 - `+bots N`: bots to keep in a multiplayer game (0..15).
 - `+bot_skill N`: their skill, 1 (weak) to 5 (strong); default 3.
 - `+bot_characters demon,starbearer`: the characters bots take in turn (`starbearer`, `beastking`, `celestial`, `demon`, or 0-3); default all four. The Demon and the Starbearer fight best: the characters differ through their melee weapons.
