@@ -84,6 +84,9 @@ struct Bot {
 	bool route_drop;                  // following a graph drop or jump link: leaving the ledge is intended
 	float pursue_timer;               // until the next pursuit replan
 	bool holding, hold_wanted;        // held weapon attacking; wanted this tick
+	float hold_grace;                 // time the hold conditions have failed while holding
+	float hold_time, hold_health, hold_dist; // diagnostics of the current hold: duration, target health at start, distance sum
+	uint32_t hold_ticks;
 	bool first_shot;                  // no shot yet with the weapon in hand (logged)
 	uint8_t grapple;                  // 0 none, 1 pulled toward grapple_at, 2 released (falling to the link's end)
 	Vec grapple_at;
@@ -1178,8 +1181,26 @@ Vec fight(Bot &b, const KpNav *nav, const BotSkill &sk, float dt)
 	if (w && w->held) {
 		b.hold_wanted = b.enemy_seen >= sk.reaction && err < body + sk.fire_cone + .3f &&
 		                bot_weapon_score(*w, flat) > 0 && !teammate_in_line(b, from, b.enemy_pos);
+		// Once holding, keep on while the target stays in the weapon's cone (Twister: dot >= 0.707, 45
+		// degrees) and reach, and through 0.3 s of failing: a held attack restarted every few frames
+		// hardly ever hurts.
+		if (b.holding && !b.hold_wanted) {
+			bool keep = err < .75f && flat < w->far_ * 1.15f && !teammate_in_line(b, from, b.enemy_pos);
+			b.hold_grace += dt;
+			b.hold_wanted = keep || b.hold_grace < .3f;
+		} else
+			b.hold_grace = 0;
+		if (b.holding) {
+			b.hold_time += dt;
+			b.hold_dist += sqrtf(flat * flat + (b.enemy_pos.y - b.pos.y) * (b.enemy_pos.y - b.pos.y));
+			++b.hold_ticks;
+		}
 		if (b.hold_wanted && !b.holding) {
 			b.holding = true;
+			b.hold_time = 0;
+			b.hold_dist = 0;
+			b.hold_ticks = 0;
+			b.hold_health = field<float>(b.enemy, kHealth);
 			float cp = cosf(b.view_pitch);
 			fire(b, from, {sinf(b.view_yaw) * cp, sinf(b.view_pitch), cosf(b.view_yaw) * cp});
 			++b.shots;
@@ -1203,7 +1224,9 @@ Vec fight(Bot &b, const KpNav *nav, const BotSkill &sk, float dt)
 	// Movement: close in beyond the band, back off inside it, strafe with agility.
 	Vec dir = flat > 1 ? Vec{dx / flat, 0, dz / flat} : Vec{0, 0, 1};
 	float forward = 0;
-	if (w && flat > w->far_ * .8f)
+	if (w && w->id == 6)
+		forward = flat > 40 ? 1.0f : 0.0f; // Twister: stay on top of the target, in its cone
+	else if (w && flat > w->far_ * .8f)
 		forward = 1;
 	else if (w && flat < w->near_)
 		forward = -1;
@@ -1321,6 +1344,10 @@ void move(Bot &b, float dt)
 		wish = {sinf(b.view_yaw) * kRunSpeed, 0, cosf(b.view_yaw) * kRunSpeed};
 	}
 	if (b.holding && !b.hold_wanted) {
+		if (b.hold_ticks)
+			kp_log("bots: '%s' stops %s after %.2f s at %.0f units on average; target health %.0f -> %.0f", b.name,
+			       bot_weapon(b.weapon) ? bot_weapon(b.weapon)->name : "?", b.hold_time, b.hold_dist / b.hold_ticks,
+			       b.hold_health, b.enemy ? field<float>(b.enemy, kHealth) : -1.0f);
 		KpMessage stop; // 0x32: stop a held attack (no payload)
 		kp_msg_begin(&stop);
 		kp_msg_deliver(b.client, 0x32, &stop);

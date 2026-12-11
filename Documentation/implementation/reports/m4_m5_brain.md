@@ -41,6 +41,17 @@ Weapons fired: Thornblade, Scourge, ZeroCannon, MagmaCannon (from the inventory 
 | Graph cache | PM08 loads in 0.03 s instead of 7.5 s. |
 | Client view | `run-pair.ps1` with 4 bots and `capture-client.ps1`: the joining client's kill feed shows bot names and bot-on-bot kills, and a bot killed the human. The bots' models were not seen (the human lay dead: nothing pressed fire to respawn). |
 
+## Twister (2026-12-11)
+
+The Twister is the weakest melee weapon by the game's data (`EXTERNAL_DATA.TXT`: 30-90 damage per second, against about 150 for BeastClaws, 167 for Thornblade, 243 for Punisher); its update (`0x5f200`) needs only the attack flag set by `0x31`, and a held Twister measured 46 damage per second. The bots wasted it: in a 4-bot PM04 match, 46 holds totalling 4.2 s in 3 minutes, 41 of them under 0.3 s, because the hold stopped whenever the strafing target left the aim tolerance or stepped past 95 units. Fix: once holding, the bot keeps on while the target stays in the 45-degree cone and reach (0.3 s grace), uses the real reach (sphere 104 from the eye touching the body: 110 to the center), and closes in instead of keeping a distance.
+
+| 8 bots, PM01, 5 minutes (characters 0..3 twice) | Thornblade | BeastClaws | Twister | Punisher |
+|---|---|---|---|---|
+| Before (frags) | 69, 62 | 32, 31 | 18, 15 | 89, 78 |
+| After (frags) | 47, 65 | 29, 36 | 32, 25 | 64, 87 |
+
+After: 82 Twister holds totalling 52.7 s, 4 under 0.3 s. Twister bots now score like BeastClaws bots; the rest of the gap is the weapon.
+
 ## Open
 
 - Grapple points and water; the real size of solid models.
