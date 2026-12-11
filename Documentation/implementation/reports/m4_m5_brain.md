@@ -87,7 +87,7 @@ The server's star picks up to 5 targets in a 45-degree cone, re-checks them 1.0 
 | + band 250-1100 | 20 / 30 (Demon 29) | 41, 18 hit, 17 kills |
 | 8 bots PM07, last version | 44 and 37 frags (before: 10 and 2) | |
 
-With a human in the game, that player's client also sends 0x6e for stars it sees; a second confirmation changes nothing (it only clears the flag).
+With a human in the game (`run-pair.ps1 -Setup 'startultimate 1'`, a `client.exe` joined on loopback as a watcher with `KPCBOT_SPECTATE`, `KPCBOT_MSGTRACE`, 2 Starbearer and 2 Demon bots, 180 s): the human's client sent 0x6e 56 times, naming the bots' star targets, so a real client confirms stars it sees from any shooter. With both confirmations no crash and no doubled damage: Stargaze 43 and 40 probed shots, 30 and 25 hits (28 and 24 kills); Starbearers 26 frags each, Demons 35.
 
 ## Open
 

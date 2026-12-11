@@ -1,11 +1,13 @@
 # Dedicated server plus one client.exe joining it on loopback, both with kpcbot; close both by pid, keep the log.
-#   powershell -File tools\run-pair.ps1 -Name join -Seconds 40 [-World worlds/deathmatch/PM01] [-Exec 'bot status']
-# -Exec lines run on the server console after the world starts (KPCBOT_EXEC). The game rewrites autoexec.cfg on
+#   powershell -File tools\run-pair.ps1 -Name join -Seconds 40 [-World worlds/deathmatch/PM01] [-Setup 'startultimate 1'] [-Exec 'bot status']
+# -Setup lines run on the server console before `start` (game variables are read when a world starts), -Exec lines after
+# it (KPCBOT_EXEC). The game rewrites autoexec.cfg on
 # exit: it is backed up to out\backup first and restored after.
 param(
     [string]$Name = 'pair',
     [int]$Seconds = 40,
     [string]$World = 'worlds/deathmatch/PM01',
+    [string]$Setup = '',
     [string]$Exec = ''
 )
 $root = Split-Path -Parent $PSScriptRoot
@@ -16,7 +18,7 @@ New-Item -ItemType Directory -Force (Join-Path $root 'out\backup') | Out-Null
 $backup = Join-Path $root 'out\backup\autoexec.cfg'
 Copy-Item (Join-Path $game 'autoexec.cfg') $backup -Force
 if (Test-Path $log) { Remove-Item $log }
-$env:KPCBOT_EXEC = "start $World" + $(if ($Exec) { ";$Exec" } else { '' })
+$env:KPCBOT_EXEC = $(if ($Setup) { "$Setup;" } else { '' }) + "start $World" + $(if ($Exec) { ";$Exec" } else { '' })
 $server = Start-Process -FilePath $launch -ArgumentList @('--dedicated', '-nogamespy') -PassThru -WindowStyle Minimized
 Remove-Item Env:KPCBOT_EXEC
 Start-Sleep -Seconds 10
