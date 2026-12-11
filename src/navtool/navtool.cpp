@@ -3,6 +3,7 @@
 #include "nav/kpcworld.h"
 #include "nav/navigation.h"
 #include <cstdio>
+#include <cmath>
 #include <cstdlib>
 #include <map>
 #include <windows.h>
@@ -87,5 +88,38 @@ int wmain(int argc, wchar_t **argv)
                     o.pos.z, n == UINT32_MAX ? -1 : int(n), n == UINT32_MAX ? 0 : size[graph.nodes()[n].component]);
     }
     std::printf("start points: %u, on the graph %u, in the largest component %u\n", starts, placed, in_largest);
+    // Grapple points: nodes that see the point within 4096 units (eye +34), and nodes near and below it.
+    for (auto &o : world.objects) {
+        if (!o.has_pos || o.class_name.find("Grapple_t") == std::string::npos)
+            continue;
+        std::map<std::uint32_t, unsigned> seen, below;
+        const auto &nodes = graph.nodes();
+        for (std::uint32_t i = 0; i < nodes.size(); ++i) {
+            auto q = nodes[i].position;
+            double dx = q.x - o.pos.x, dy = q.y + 34 - o.pos.y, dz = q.z - o.pos.z;
+            if (std::abs(dx) < 160 && std::abs(dz) < 160 && q.y < o.pos.y + 40 && q.y > o.pos.y - 260)
+                ++below[nodes[i].component];
+            if (dx * dx + dy * dy + dz * dz > 4096.0 * 4096.0)
+                continue;
+            OpenBlood2::CollisionHit hit;
+            DVector eye = {q.x, q.y + 34, q.z};
+            if (collision.sweep(eye, o.pos, {1, 1, 1}, hit, 0.01, OpenBlood2::StartOverlap::Leave) !=
+                OpenBlood2::CollisionQuery::Hit)
+                ++seen[nodes[i].component];
+        }
+        std::printf("  %s %s (%.0f %.0f %.0f): seen from", o.class_name.c_str(), o.name.c_str(), o.pos.x, o.pos.y,
+                    o.pos.z);
+        for (auto &[c, n] : seen)
+            if (n > 2)
+                std::printf(" c%u(size %u):%u", c, size[c], n);
+        std::printf("; near below:");
+        for (auto &[c, n] : below)
+            std::printf(" c%u(size %u):%u", c, size[c], n);
+        std::printf("\n");
+    }
+    for (auto &wm : world.models)
+        if (wm.model.name.find("Water") != std::string::npos || wm.model.name.find("water") != std::string::npos)
+            std::printf("  model %s: (%.0f %.0f %.0f)..(%.0f %.0f %.0f)\n", wm.model.name.c_str(), wm.min.x, wm.min.y,
+                        wm.min.z, wm.max.x, wm.max.y, wm.max.z);
     return 0;
 }

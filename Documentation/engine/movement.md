@@ -95,8 +95,81 @@ So damage counts drop from the take-off height, not the apex: more than 510 unit
 
 After the move the server compares the requested and reached position: a gap ≥ 256 (`0x117888`) on a non-flagged object logs `"Client/Server disparity"` and forces the position (`0xf3130`).
 
-## Containers (entry points only)
+## Containers and swimming (all `candidate`)
 
-`0xbb950` sets MM+0x55 (liquid, codes 1–15), MM+0x56 (codes 1–15, 21–23), MM+0x57 (code 0x17, ladder handling in `0xbafd0`), MM+0x62 (codes 8, 9: no vertical wish); depth level MM+0x1dc from `0xbb840` (0–5). Liquid moves in `0xbc2c0` (shallow, level < 3, falls back to ground move), ladder in `0xbc230`. Server sends the container list with `MID_PHYSICS_UPDATE` flag 8 (`0xf0230`).
+### Container list (server → client)
+
+`MID_PHYSICS_UPDATE` flag 8: server `0xf0230` sends up to 32 containers of the player (codes < 0x1b) through `0xf0100`; client `0xbd660`/`0xbd570` stores entries of 0x30 bytes in the list at `MM+0x8c` (+0xc head, link +0x2c).
+
+| Wire (order) | Client entry | Server source (volume object) |
+|---|---|---|
+| byte code | +0x1c | engine container code (`SDE[0xa6]`), set in each class's PreCreate as `ocs+0x260` |
+| word id | +0x28 | volume +0x54 (serial) |
+| codes ≠ 0x17: vector current | +0x10 | +0x78 (`CurrentDir` when `HasCurrent`) |
+| byte gravity index | +0xd | +0x74 |
+| byte viscosity index | +0xc | +0x70 |
+| byte hidden | +0x20 (entry ignored when ≠ 0) | +0x85 (`Hidden`) |
+| byte 5 | +0xe (overwritten by the depth level) | constant |
+| object | +0x24 | volume hObject |
+
+### Liquid classes (object.lto, ClassDefs `0x12dfa8`…; ctor values, PreCreate `ocs+0x260` code)
+
+| Class | Code | Visc. idx | Grav. idx | Damage +0x64 | Tick +0x58 s | Spread +0x68/+0x6c |
+|---|---|---|---|---|---|---|
+| CVolume (base, ctor `0x34130`) | 1 | 2 | 3 | 0 | 0.5 | 0.5 / 1.5 |
+| CWater (`0x367d0`, PreCreate `0x36870`) | 1 | 2 | 3 | 0 | 0.5 | |
+| CColdWater (`0x31fa0`) | 2 | 2 | 3 | 5 | 1.0 | 0.5 / 1.5 |
+| CElectrifiedWater (`0x322d0`) | 3 | 2 | 3 | 10 | 0.1 | 0.5 / 1.5 |
+| CLava (`0x32bb0`) | 4 | 4 | 3 | 25 | 0.25 | 0.75 / 1.25 |
+| CSlime (`0x334a0`) | 5 | 3 | 3 | 10 | 0.5 | 0.5 / 1.25 |
+| CSoulSoup (`0x33810`) | 6 | 3 | 3 | 25 | 0.5 | 0.75 / 1.25 |
+| CBoilingTar (`0x31680`) | 7 | 5 | 3 | 5 | 1.0 | 0.5 / 1.5 |
+| CQuickSand (`0x33150`) | 8 | 6 | 1 | 0 | 0.5 | |
+| CColdTar (`0x31aa0`) | 9 | 6 | 1 | 0 | 0.5 | |
+| CBlood (`0x312f0`) | 10 | 4 | 3 | 0 | 0.5 | |
+| CLadder | 0x17 | — | — | — | — | |
+
+Client tables (cshell .data): viscosity `0x118ae8`[idx] = 0, .1, .2, .35, .45, .55, .75; gravity `0x118ac8`[idx] = 0, −300, −600, −1200, −2400, −3600, −4800, −6000; depth factor `0x118ab0`[level] = 0, .2, .4, .6, .8, 1.0; speed cap `0x118b04`[code] = 1.0, .8, .8, .8, .2, .65, .65, .45, .25, .25, .55, then 1.0.
+
+### Client state (`0xbb950`, `0xbc560`, each frame)
+
+| Field | Meaning | Evidence |
+|---|---|---|
+| MM+0x55 | feet in liquid: a list entry with code 1–15 whose object contains the feet point | `0xbb950` |
+| MM+0x1dc | deepest level: d = (container pos.y + `PHY+0x28` max.y) − (pos.y − 46); d ≤ 0 → 0, d > 92 → 5, else min(5, int(d / 18.4) + 1) | `0xbb840`: `CDE+0x368` containers at feet point; 18.4 = 92 · 0.2 (`0xff678`) |
+| MM+0x61 | camera in liquid: `shell+0x13c8` +0x180, set by `0xb9cc0` for codes 1–15 of the containers at the camera point (`0xcc990`) | `0xcde20` |
+| MM+0x5d | has been under (set while MM+0x61) | `0xbc84e`… |
+| MM+0x58 | surfaced: MM+0x5d and camera out again | same |
+| MM+0x5a | water-jump in progress | `0xbc190` |
+| MM+0x62 | code 8/9 (quicksand, cold tar) | `0xbb950` |
+
+Leaving liquid (MM+0x55 = 0) clears 0x5d, 0x58, 0x5a.
+
+### Movement in liquid
+
+| Rule | Value | Evidence |
+|---|---|---|
+| Step choice | MM+0x55 or 0x56 → `0xbc2c0`; it falls back to the ground step `0xbc3c0` when level < 3 (d < 36.8) and not 0x61/0x58/0x62 | `0xbc800`, `0xbc2c0` |
+| Wish speed | MM+0x88 = run 400 / walk 200; crouch does **not** halve it in liquid. Swim speed MM+0x6c (175) has no reader in the move code | `0xbafd0`; `0xbd870` only writes +0x6c |
+| Wish direction | 3-D view forward (yaw **and** pitch, `CDE->Common+0x98` Euler(pitch, yaw, 0) at `0xe4d70`) ± right; ground step flattens it, liquid step does not | `0xbc60d`, `0xbc3c0` |
+| Vertical keys | only when MM+0x55 and MM+0x5d: jump (bit 4) or bit 0x10000 → wish.y += k, crouched → wish.y −= k; surfaced (0x58): wish.y > 0 → 0; codes 8/9: wish.y = 0 | `0xbafd0` |
+| Accelerate | Quake accelerate, a = 1.0 · 10 (no ground/air split), no `0xbbb00` friction | `0xbc2c0` → `0xbbbd0` |
+| Gravity | engine gravity (FLAG_GRAVITY 0x20000) cleared when level > 3 (d ≥ 55.2), surfaced, or code 8/9; then v.y += grav[idx] · dt (water −1200) unless jump/0x10000 held or surfaced | `0xbb440`; `0xbc590` re-sets the flag each frame |
+| Drag (every frame, not dt-scaled) | s = min(\|v\|, cap[code] · MM+0x88) (water 0.8 · 400 = 320); v = dir · s · (1 − visc · depthF[level]) (water full depth: ×0.8 per frame). Level < 3 and not surfaced: horizontal only, v.y kept | `0xbb440` (first liquid entry only, from `0xbba20`) |
+| Surface | surfaced and v.y > 0: v.y = 0 if ≤ s · dt · 10, so a surfaced player floats | `0xbb440`, 10 = `0xfd248` |
+| Current | v += current · dt for every entry | `0xbba20` |
+| Water jump | liquid step, camera out, forward held: trace 64 ahead (flat) from origin blocked and a trace 48 higher goes further → v = flat forward · 240, v.y = 423.75, gravity on, MM+0x5a = 1 (drag skipped while v.y > 0) | `0xbbdf0`, `0xbc190`; 64 `0xfd890`, 48 `0xff67c`, 240 `0xff698`, 423.75 double `0xff690` |
+
+### Reports and damage
+
+| Item | Behaviour | Evidence |
+|---|---|---|
+| `MID_PLAYER_POSITION` 0x20 while swimming | `GetStandingOn` only: 0 while floating, 1 standing on the bottom; nothing water-specific | `0xbad10` |
+| Fall damage into water | server ignores containers: take-off on 0x20 1→0, damage on the next 0→1 (e.g. touching the pool floor) if > 510 below | `0xf2990` (no container test between `0xf2ad3` and `0xf2cda`) |
+| Physics on players | server volume hook skips viscosity/current for players (client does it) and only damages | `0x34f40`: `0xee7d0` player → `0x35078` |
+| Liquid damage | volume slot 28 (`0x34cf0`; Lava `0x32d30`, BoilingTar/Electrified `0x32430` override) each tick of +0x58 s: amount `0xd6aa0`(+0x64, +0x68, +0x6c) ≈ base ± spread, via object vt+0x50, damage struct +0x24 = 0x10 (fall uses 0x1000) | `0x34e6c`–`0x34f1d` |
+| Drowning / air | none found on the server: no air/drown strings in object.lto; cshell has `MID_HUD_SETDROWNDMGSTATE` 0x5c / `CLEAR` 0x5d and `hud/state/drowning.pcx`, but no object.lto code writes those MIDs | strings; `push 0x5c/0x5d` hits in object.lto are a command table (`0xecdfd`) and an anim picker (`0xee080`) |
+
+Open: engine containment test (point or box) for the server hook; Lava/Tar/Electrified slot-28 extras; camera height that sets MM+0x61.
 
 Addresses and their status: [symbols.md](symbols.md).

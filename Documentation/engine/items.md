@@ -63,7 +63,26 @@ Gauntlets gate weapons (except Fists) and ammo pickup; start items come from `sh
 
 ## Grapple
 
-`grapple_t` (`hookGrapple_t`, `ringGrapple_t`, `rootGrapple_t` differ only in model) sets user flags2 `0x90000000` (`SDE+0x1ac`) in `InitialUpdate` `0xdc020`. The client Scourge `Fire` (`cshell` vtable `0xfed38`+0x1c, `0x8bcb0`) first runs `0x8d2e0`: a trace up to `MaxGrappleDist` 4096 whose hit object has flag `0x10000000` (client `+0x2a0` query) starts the grapple (`+0x464 = 1`, target `+0x470`) and skips the attack; no `0x31` is sent. The pull is client movement; the server only gets `MID_START/STOP_GRAPPLE_SOUNDS` 0x6c/0x6d. A bot grapples by moving itself toward the point.
+`grapple_t` (`hookGrapple_t`, `ringGrapple_t`, `rootGrapple_t` differ only in model) sets user flags2 `0x90000000` (`SDE+0x1ac`) in `InitialUpdate` `0xdc020`. The pull is pure client movement (cshell.dll, analysed in a scratch Ghidra project); the server only relays sounds. All rows `candidate`; `W` = Scourge client weapon (vtable `0xfed38`), `MM` = client move manager.
+
+| Step | Rule | Evidence |
+|---|---|---|
+| Start gate | Scourge `StartFire` (vt+0x18 `0x8bc80`) in state 0 calls base `0x951d0`: client ammo ≥ `AmmoPerShot` (3, EXTERNAL_DATA `[Scourge]`) else no fire; the shot key then calls `Fire` (vt+0x1c `0x8bcb0`) | `0x8bc99`; `0x951d0` ammo test via `0x96490` |
+| Trace | `0x8d2e0(pos)`: from the weapon fire origin (`W+0xc4`, passed by `Update` `0x95c93`) along `W+0xa0` (forward) × `MaxGrappleDist`; `CDE+0x118` IntersectSegment, flags 5 (OBJECTS\|HPOLY, not IGNORE_NONSOLID), filter `0xe2020` with user data 0 (skips nothing) | `0x8d3c1`..`0x8d413` |
+| Distance | `MaxGrappleDist` default 512 (`0x111d24`), read from `[Scourge] MaxGrappleDist` (4096.0 in EXTERNAL_DATA) by the ctor `0x8baa0` → 4096 | `0x8bb1b` `0xd2630("Scourge","MaxGrappleDist",&0x111d24)` |
+| Line of sight | the first thing hit must have client flags (`CDE+0x2a0`) & `0x10000000`; world, players or a miss (object 0) → normal shot | `0x8d56b`..`0x8d57a` |
+| Target | trace **hit point** → `W+0x470..+0x478` (not the object's origin); `W+0x464 = 1` | `0x8d580`..`0x8d593` |
+| Engage (next `W` update `0x8c5c0`, state 1→2) | `0x8d660`: `MM+0x10 = 1`, `MM+0x14..0x1c` = target (`0xbe630`); speed `MM+0x20 = 800`, max `MM+0x24 = 1600` (`0xbe6f0`); sends 0x6c | `0x8c796`..`0x8c7d3` |
+| Pull, each frame in `0xbc560` | gravity flag `0x20000` cleared while `MM+0x10`; v = normalize(target − object pos `CDE+0x268`) · `MM+0x20`; if distance ≤ 75 (`0xfd2ec`) v = 0 (zero vector `0x1c8d80`); `MM+0x20` += 300 (`0xfe8e8`) · frame time, capped at `MM+0x24` (800 → 1600 in 2.67 s) | `0xbc589`..`0xbc774` |
+| After the pull | the normal ground/air step (`0xbc3c0`: friction, Quake accel from input) and container currents still add to v; then `PHY+0x14` SetVelocity and the usual `UpdateMovement`/`MoveObject` (collision as normal) | `0xbc777`..`0xbc892` |
+| Release test (states 2, 3) | only when \|v\| (`PHY+0x10`) is outside [0.7, 1.3] · `MM+0x20` (`0xbe670`; 1.3 `0xff6a0`, 0.3 `0xfde80`): if within 100 of the target (`0xbe720`) **and** fire held (`W+0x78`) → state 3 (hang, gravity stays off, v = 0); else release | `0x8c6bf`..`0x8c71c` |
+| Release | `MM+0x10 = 0` (`0xbe650`), state 0, sends 0x6d; velocity is left as it is (≈ 0 at the point), gravity returns next frame | `0x8c721`..`0x8c78f` |
+| Fire held | `W+0x78` is set every frame by `StartFire` while held (`0x8bc8f`), cleared by `Update` when not refreshed (`0x95bb4`). Releasing fire on the way does nothing until arrival or blockage | — |
+| Other ends | weapon switch refused in states 1/2 (`0x8bbf0` returns 0), stops the grapple in state 3 (`0x8d6b0`); `0xbdc10` (world/respawn reset) and `0xcd383` clear `MM+0x10`. No timeout, jump or other key release found (`MM+0x10` is read only in `0xbc560`) | callers of `0xbe650` |
+| Network | nothing grapple-specific in `MID_PLAYER_POSITION` (`0xbcb80`): normal pos/vel, 0x20 clear while airborne, no flag 8. Fall damage uses the take-off height, so a grapple only hurts if the landing is > 510 below where the player left the ground | movement.md "Fall damage" |
+| 0x6c / 0x6d | client (`0x8d5e0`/`0x8d620`): `CDE+0xb0`(id), byte `[0x1c8734]` (local client id), `CDE+0xb4` send. Server (`OnMessage` cases `0xfe90b`/`0xfe995`) ignores the payload and broadcasts `SDE+0xa0` (instant SFX message) bytes `0x40`, `0x0d` start / `0x0e` stop, `GetClientID(player+0x120)`: grapple sound on the other clients only | jump table `0xfef80`/`0xfef0c` |
+
+A bot imitates it by: aiming at a grapple point it can see within 4096 with the Scourge and ≥ 3 ammo, then each frame clearing gravity and setting v = dir(target − pos) · speed (800 + 300·t, max 1600), stopping at 75; release when it wants to drop (or when blocked short of 100). Sending 0x6c/0x6d is optional (sound only).
 
 ## Open
 

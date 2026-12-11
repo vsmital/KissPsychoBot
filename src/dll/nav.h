@@ -5,6 +5,7 @@
 #undef far
 #include "nav/navigation.h"
 #include <memory>
+#include <unordered_map>
 #include <unordered_set>
 
 struct KpNav {
@@ -18,6 +19,10 @@ struct KpNav {
 	// are blocked, and items on or beside one are skipped.
 	std::unordered_set<uint32_t> solid_edges;
 	std::vector<bool> item_blocked; // by object index
+	// Grapple links (graph kind Lift: the DM maps have no lifts): from a node that sees a grapple point to
+	// the node below the hang spot (items.md, Grapple). Point by (from << 32 | to); edge indices.
+	std::unordered_map<uint64_t, DVector> grapple_point;
+	std::unordered_set<uint32_t> grapple_edges;
 };
 
 // Player body (movement.md): box (-20,-46,-20)..(20,46,20) around the origin, crouched top +14.

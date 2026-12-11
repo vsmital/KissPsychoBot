@@ -85,6 +85,11 @@ struct Bot {
 	float pursue_timer;               // until the next pursuit replan
 	bool holding, hold_wanted;        // held weapon attacking; wanted this tick
 	bool first_shot;                  // no shot yet with the weapon in hand (logged)
+	uint8_t grapple;                  // 0 none, 1 pulled toward grapple_at, 2 released (falling to the link's end)
+	Vec grapple_at;
+	float grapple_speed, grapple_time, grapple_blocked;
+	uint32_t grapple_edge;
+	uint32_t grapples;                // grapples completed (landed)
 	std::unordered_set<uint32_t> route_block; // blocked plus the world's solid-model links, for route()
 	std::vector<uint32_t> recent;     // the last nodes reached: reaching one again is not progress
 	std::unordered_set<uint32_t> blocked; // graph edges this bot failed on, skipped until blocked_until
@@ -488,16 +493,29 @@ uint32_t start_node(const KpNav &nav, Vec pos, const std::vector<uint32_t> &avoi
 double g_time; // seconds since the DLL started updating bots
 
 // Links the bot must not take: its own failed links (30 s) and the links into solid models.
+int inv_count(void *player, uint32_t id);
+
+// Grapple (items.md): the Scourge (7) with at least 3 earth ammo (0x14), checked by the client.
+bool can_grapple(const Bot &b)
+{
+	return b.player && inv_count(b.player, 7) >= 0 && inv_count(b.player, 0x14) >= 3;
+}
+
+// Links the bot must not take: its own failed links (30 s), links into solid models, and grapple links
+// without a Scourge.
 const std::unordered_set<uint32_t> *blocked_edges(Bot &b, const KpNav &nav)
 {
 	if (b.blocked_until < g_time)
 		b.blocked.clear();
-	if (b.blocked.empty())
+	bool grapple = !nav.grapple_edges.empty() && !can_grapple(b);
+	if (b.blocked.empty() && !grapple)
 		return nav.solid_edges.empty() ? nullptr : &nav.solid_edges;
-	if (nav.solid_edges.empty())
+	if (nav.solid_edges.empty() && !grapple)
 		return &b.blocked;
 	b.route_block = b.blocked;
 	b.route_block.insert(nav.solid_edges.begin(), nav.solid_edges.end());
+	if (grapple)
+		b.route_block.insert(nav.grapple_edges.begin(), nav.grapple_edges.end());
 	return &b.route_block;
 }
 
@@ -517,6 +535,24 @@ bool plan(Bot &b, const KpNav &nav, uint32_t goal = UINT32_MAX)
 		b.best_dist = 1e9f;
 		b.progress_timer = 0;
 		return true;
+	}
+	// Now and then (KPCBOT_GRAPPLEGOAL percent, default 15) a bot with a Scourge heads across a grapple
+	// link of its component.
+	static int grapple_goal = [] {
+		char v[16];
+		return GetEnvironmentVariableA("KPCBOT_GRAPPLEGOAL", v, sizeof v) ? atoi(v) : 15;
+	}();
+	if (!nav.grapple_point.empty() && rand() % 100 < grapple_goal && can_grapple(b)) {
+		std::vector<uint32_t> ends;
+		for (auto &[key, point] : nav.grapple_point)
+			if (nodes[static_cast<uint32_t>(key >> 32)].component == comp)
+				ends.push_back(static_cast<uint32_t>(key));
+		if (!ends.empty() && nav.graph.route(from, ends[rand() % ends.size()], b.path, blocked_edges(b, nav))) {
+			b.next = 1;
+			b.best_dist = 1e9f;
+			b.progress_timer = 0;
+			return true;
+		}
 	}
 	for (int attempt = 0; attempt < 32; ++attempt) {
 		uint32_t to = static_cast<uint32_t>(rand() % nodes.size());
@@ -546,8 +582,6 @@ bool plan(Bot &b, const KpNav &nav, uint32_t goal = UINT32_MAX)
 		}
 	return false;
 }
-
-int inv_count(void *player, uint32_t id);
 
 // ---- Items (M4 D5, Documentation/engine/items.md) ----
 // Items come from the world file's objects; a bot remembers when it took one and expects it back after the
@@ -650,6 +684,60 @@ bool plan_item(Bot &b, const KpNav &nav)
 	return false;
 }
 
+void select_weapon(Bot &b, uint8_t id);
+
+// MID_START/STOP_GRAPPLE_SOUNDS (0x6c/0x6d): one byte, the client id; the server only plays the sound.
+void grapple_sound(Bot &b, uint8_t id)
+{
+	KpMessage m;
+	kp_msg_begin(&m);
+	kp_msg_put(&m, static_cast<uint8_t>(field<uint16_t>(b.client, kId)));
+	kp_msg_deliver(b.client, id, &m);
+}
+
+// The client's grapple pull (items.md): straight at the point, 800 rising by 300/s to 1600, gravity off,
+// normal collision; within 75 units the pull ends. The bot does not hold fire, so it lets go there (or
+// when blocked) and falls toward the link's end with air control.
+Vec grapple_step(Bot &b, const KpNav &nav, float t)
+{
+	b.grapple_time += t;
+	b.grapple_speed = std::min(1600.0f, b.grapple_speed + 300 * t);
+	Vec d = {b.grapple_at.x - b.pos.x, b.grapple_at.y - b.pos.y, b.grapple_at.z - b.pos.z};
+	float len = sqrtf(d.x * d.x + d.y * d.y + d.z * d.z);
+	b.on_ground = false;
+	auto release = [&](const char *why) {
+		b.grapple = 2;
+		b.vel = {};
+		grapple_sound(b, 0x6d);
+		kp_log("bots: '%s' grapple %s at (%.0f %.0f %.0f), %.0f from the point", b.name, why, b.pos.x, b.pos.y,
+		       b.pos.z, len);
+		return b.pos;
+	};
+	if (len <= 75)
+		return release("released");
+	if (b.grapple_time > 6)
+		return release("timed out");
+	float step = std::min(b.grapple_speed * t, len - 75);
+	Vec delta = {d.x / len * step, d.y / len * step, d.z / len * step};
+	bool ground = false;
+	Vec to = slide(nav, b.pos, delta, ground);
+	float moved = sqrtf((to.x - b.pos.x) * (to.x - b.pos.x) + (to.y - b.pos.y) * (to.y - b.pos.y) +
+	                    (to.z - b.pos.z) * (to.z - b.pos.z));
+	b.vel = {delta.x / t, delta.y / t, delta.z / t};
+	if (moved < step * .3f) {
+		b.grapple_blocked += t;
+		if (b.grapple_blocked > .3f) {
+			if (len > 100) {
+				b.blocked.insert(b.grapple_edge);
+				b.blocked_until = g_time + 30;
+				b.next = 0;
+			}
+			return release(len > 100 ? "blocked" : "released");
+		}
+	}
+	return to;
+}
+
 Vec roam(Bot &b, const KpNav &nav, float dt)
 {
 	if (b.next && b.next >= b.path.size() && b.item_goal >= 0 &&
@@ -703,6 +791,31 @@ Vec roam(Bot &b, const KpNav &nav, float dt)
 	}
 	auto *edge = nav.graph.edge(b.path[b.next - 1], b.path[b.next]);
 	b.route_drop = edge && edge->kind != OpenBlood2::NavigationLink::Walk;
+	if (edge && edge->kind == OpenBlood2::NavigationLink::Lift && !b.grapple && b.on_ground) {
+		// Grapple link: switch to the Scourge and fire at the point (the client starts the pull; no 0x31).
+		auto it = nav.grapple_point.find(uint64_t(b.path[b.next - 1]) << 32 | b.path[b.next]);
+		if (it == nav.grapple_point.end() || !can_grapple(b)) {
+			b.blocked.insert(static_cast<uint32_t>(edge - nav.graph.edges().data()));
+			b.blocked_until = g_time + 30;
+			b.next = 0;
+			return {};
+		}
+		b.grapple = 1;
+		b.grapple_at = {static_cast<float>(it->second.x), static_cast<float>(it->second.y),
+		                static_cast<float>(it->second.z)};
+		b.grapple_speed = 800;
+		b.grapple_time = b.grapple_blocked = 0;
+		b.grapple_edge = static_cast<uint32_t>(edge - nav.graph.edges().data());
+		select_weapon(b, 7);
+		grapple_sound(b, 0x6c);
+		kp_log("bots: '%s' grapples from (%.0f %.0f %.0f) to (%.0f %.0f %.0f)", b.name, b.pos.x, b.pos.y, b.pos.z,
+		       b.grapple_at.x, b.grapple_at.y, b.grapple_at.z);
+	}
+	if (b.grapple) {
+		// Pulled or falling from the release: no progress checks until landed.
+		b.progress_timer = 0;
+		b.stuck_time = 0;
+	}
 	if (edge && edge->kind == OpenBlood2::NavigationLink::Jump && b.on_ground)
 		b.jump_wanted = true;
 	// Progress: the distance to the next node must reach a new best by 16 units every 1.5 s (a bot
@@ -880,6 +993,24 @@ void log_inventory(const Bot &b)
 
 // Best usable weapon at `distance`: owned, enough ammo, highest score; switches with 0x2c then 0x2d
 // (the client's sequence; the server fires the new weapon with the next 0x31).
+// MID_WEAPON_SELECT (0x2c) and SELECTREADY (0x2d) with the new id in one tick (weapons.md, Switching).
+void select_weapon(Bot &b, uint8_t id)
+{
+	if (id == b.weapon)
+		return;
+	KpMessage m;
+	kp_msg_begin(&m);
+	kp_msg_put(&m, id);
+	kp_msg_deliver(b.client, 0x2c, &m);
+	kp_msg_begin(&m);
+	kp_msg_put(&m, id);
+	kp_msg_deliver(b.client, kWeaponSelectReady, &m);
+	b.weapon = id;
+	b.fire_timer = 0;
+	b.holding = false; // 0x2c tears a held attack down
+	b.first_shot = true;
+}
+
 void choose_weapon(Bot &b, float distance)
 {
 	uint8_t best = 0;
@@ -900,19 +1031,9 @@ void choose_weapon(Bot &b, float distance)
 	}
 	if (!best || best == b.weapon)
 		return;
-	KpMessage m;
-	kp_msg_begin(&m);
-	kp_msg_put(&m, best);
-	kp_msg_deliver(b.client, 0x2c, &m);
-	kp_msg_begin(&m);
-	kp_msg_put(&m, best);
-	kp_msg_deliver(b.client, kWeaponSelectReady, &m);
 	kp_log("bots: '%s' switches weapon %u -> %u (%s) at %.0f units", b.name, b.weapon, best, bot_weapon(best)->name,
 	       distance);
-	b.weapon = best;
-	b.fire_timer = 0;
-	b.holding = false; // 0x2c tears a held attack down
-	b.first_shot = true;
+	select_weapon(b, best);
 }
 
 // Eye: the server's head point, origin + 34 standing (movement.md).
@@ -1137,6 +1258,7 @@ void move(Bot &b, float dt)
 		       field<float>(b.player, kHealth), field<int>(b.player, kFrags));
 		b.last_pstate = pstate;
 		b.holding = false;
+		b.grapple = 0;
 		if (pstate == kAlive) {
 			log_inventory(b);
 			b.weapon = 0; // respawned: choose again
@@ -1171,7 +1293,7 @@ void move(Bot &b, float dt)
 	const BotSkill &sk = bot_settings().skills[b.skill - 1];
 	sense(b, nav.get(), dt);
 	b.hold_wanted = false;
-	if (b.enemy && b.enemy_visible) {
+	if (b.enemy && b.enemy_visible && !b.grapple) {
 		wish = fight(b, nav.get(), sk, dt);
 	} else if (b.enemy && nav && b.chase_time < 6) {
 		// Lost sight: run along the graph to where the enemy was last seen.
@@ -1210,7 +1332,12 @@ void move(Bot &b, float dt)
 		return;
 	float t = b.send_timer > 0.1f ? 0.1f : b.send_timer;
 	b.send_timer = 0;
-	Vec want = physics(b, nav.get(), wish, t);
+	Vec want = b.grapple == 1 && nav ? grapple_step(b, *nav, t) : physics(b, nav.get(), wish, t);
+	if (b.grapple == 2 && b.on_ground) {
+		b.grapple = 0;
+		++b.grapples;
+		kp_log("bots: '%s' landed from the grapple at (%.0f %.0f %.0f)", b.name, want.x, want.y, want.z);
+	}
 	KpMessage m;
 	kp_msg_begin(&m);
 	kp_msg_put(&m, code);

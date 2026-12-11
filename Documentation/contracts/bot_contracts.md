@@ -41,10 +41,15 @@
 - **Solid models block the graph**: `CModel`/`CModelDeco` with `solid` are not in the collision; links into nodes within 28 x scale + 20 units of one are blocked for routing, items on or beside one are skipped. The model's real size is not mapped.
 - **No route is reported** (`IDLE` in the log after 3 s, every 10 s) and resolved: a bot off the graph's cells takes the closest node in sight within 600 units, a bot in a small component roams inside it.
 
+## Decisions on grapples and water (2026-12-11)
+
+- **Grapple links** are runtime graph links (kind `Lift`; the DM maps have no lifts) from a node whose eye sees a grapple point within 4000 units to the node under the spot where the pull ends (75 short of the point, or within 100 when blocked), when the drop from there is under 450 units below the take-off (no fall damage). Between components a link is kept only if its target leads to the largest component (escapes, never pits); inside a component only if the walking route costs over twice the link (shortcuts). At most 6 links per point and component pair.
+- **A bot grapples like the client** ([items.md](../engine/items.md#grapple)): Scourge in hand with 3 ammo, pull straight at the point from 800 to 1600 units/s with gravity off, let go at 75 units (it never holds fire to hang), fall to the link's end with air control. A bot without the Scourge never routes over a grapple link. Now and then (15 % of roaming goals, `KPCBOT_GRAPPLEGOAL`) a bot with a Scourge heads across a grapple link of its component. No grapple during a fight.
+- **No swimming**: the client swims only from depth level 3 (37 units of water); the only DM water (PM07, 36 deep) is waded on foot, and no DM map has hazard liquids ([movement.md](../engine/movement.md#containers-and-swimming-all-candidate)).
+
 ## Open questions
 
 1. Do the DM worlds carry AI `NodeLink`/`NodeVolume` objects that could seed navigation?
 2. What are KPC's three extra server shell callbacks (18 vs Blood 2's 15)?
 3. The engine's step height and terminal velocity (in `client.exe`, not `cshell.dll`); bots assume step 23 (half the body height) and fall at most 2000.
-4. Links the graph does not generate: `ringGrapple_t`/`hookGrapple_t` (on 7 of 10 DM maps; the grapple is client-side movement driven by Scourge fire) and water (`CWater`, PM07). The DM maps have no doors or lifts.
-5. Twister characters (2) score lowest in matches (10..18 frags against 30..55 in 5 minutes): Twister's reach (104) or the bots' use of it.
+4. Twister characters (2) score lowest in matches (10..18 frags against 30..55 in 5 minutes): Twister's reach (104) or the bots' use of it.

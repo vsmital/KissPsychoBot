@@ -7,7 +7,7 @@ Only the user accepts a milestone. A lot is done when its check has run, not whe
 | M0 | Reconnaissance, repository, tools, docs | Done ([report](implementation/reports/m0_recon.md)), awaiting acceptance |
 | M1 | Loader: launcher, injection into `client.exe` and `Dedicated.exe`, build check, shell table hook, our log and console command | Done, awaiting acceptance ([report](implementation/reports/m1_loader.md)); L3 refusal and L5 in-game console open |
 | M2 | Puppet bot: a real `CPlayerObj` driven by our code, seen by other clients | Done on the dedicated server, awaiting acceptance ([report](implementation/reports/m2_puppet.md)); in-game host open |
-| M3 | Navigation: graph generated per map, routes followed by the bot | Done, awaiting acceptance ([report](implementation/reports/m3_navigation.md)); graph cache done; the DM maps have no movers (PM02's doors are skybox scenery); grapples and water open |
+| M3 | Navigation: graph generated per map, routes followed by the bot | Done, awaiting acceptance ([report](implementation/reports/m3_navigation.md)); graph cache done; the DM maps have no movers (PM02's doors are skybox scenery); grapples used; no DM water deep enough to swim |
 | M4 | Deathmatch brain: sight, aim, fire, weapon choice, items, respawn, skill | Done, awaiting acceptance ([report](implementation/reports/m4_m5_brain.md)) |
 | M5 | Teamplay and Conquer | Done, awaiting acceptance ([report](implementation/reports/m4_m5_brain.md)) |
 | M6 | Release: README, host options, packaging | |

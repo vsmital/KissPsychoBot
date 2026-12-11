@@ -27,8 +27,18 @@ Build `kpc-3a03f879`, dedicated server, PM01..PM10. Runs in `out/runs/` (gitigno
 - The server accepts the client physics' positions; corrections appear only against other players (16 units, the body overlap).
 - PM01 has a spot near (-2673 222 1090) that kills a player within 3 s (from M2); roaming bots died 0..7 times per map in 5 minutes before the pit guard (PM01 most, from its pits).
 
+## Grapples and water (2026-12-11)
+
+| Check | Result |
+|---|---|
+| Links (`nav:` log line) | PM01 1 point, 0 links; PM03 3 points, 4 shortcuts; PM06 4 points, 20 escapes and 3 shortcuts; PM08 11 points, 76 escapes; built in 0.05..0.92 s at each world load (not cached) |
+| Use (`KPCBOT_GRAPPLEGOAL=60`, 3 minutes, 4 bots) | PM06: 8 grapples, 7 landed during the run, none blocked; e.g. from (-1043 46 -1022) pulled to (-1091 680 -1203) in 0.6 s, landed on the ledge at y 430. PM03: 2 of 2 (from y -82 to 358). No STUCK or IDLE report, no fall damage. PM08's links are escapes from small components where bots never were |
+| Water | The only DM water (PM07 `CWater0`, (-32 -110 -560)..(1376 -74 368)) is 36 deep: below the client's swimming depth (level 3, 36.8), waded on foot. No hazard liquids on the DM maps |
+
+A first rule (only links between components that can come back) left no link at all: every grapple link between components is one-way, a pit or an escape.
+
 ## Open
 
 - Graph cache under `%LOCALAPPDATA%\kpcbot\nav\` (the build is fast enough not to block: it runs beside the game).
-- Doors, lifts, other world models and grapple points as links; water.
+- Grapple points as a hang spot in fights; links within a component are limited to 4 per point.
 - The engine's step height (23 assumed) and the world name from somewhere other than the dedicated console line.

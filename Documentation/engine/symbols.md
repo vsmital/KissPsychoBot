@@ -278,6 +278,16 @@ From [movement.md](movement.md).
 | `PackPitch(pitch, uflags*)` / `PackYaw(yaw, uflags*)` | object.lto | `0xf2770` / `0xf27b0` | pitch·80.85 → byte 0; (yaw+π) mod 2π ·40.58 → byte 1 | candidate |
 | `CMoveMgr::CreateObject(model, skin)` | cshell.dll | `0xbd230` | OT_MODEL, flags `0xe208a` (\|4 in MP) |
 | `CMoveMgr::UpdateContainers` | cshell.dll | `0xbb950` | |
+| `CMoveMgr::GetContainerDepth(hContainer)` → 0–5 | cshell.dll | `0xbb840` | feet point `CDE+0x368`; top = pos.y + `PHY+0x28` max.y; step 18.4 | candidate |
+| `CMoveMgr::ApplyContainerPhysics` (currents) / `ApplyLiquid(entry, vel)` | cshell.dll | `0xbba20` / `0xbb440` | drag, container gravity, gravity flag off | candidate |
+| `CMoveMgr::CheckWaterJump` / `WaterJump` | cshell.dll | `0xbbdf0` / `0xbc190` | traces 64 at origin and +48; v = 240 flat, y 423.75 | candidate |
+| `CMoveMgr::ReadContainers(msg)` / `ReadContainer` | cshell.dll | `0xbd660` / `0xbd570` | entry +0x1c code, +0x28 id, +0x10 current, +0xd grav, +0xc visc, +0x20 hidden, +0xe level, +0x24 hObj | candidate |
+| liquid tables depth/grav/visc/speed cap | cshell.dll | `0x118ab0` / `0x118ac8` / `0x118ae8` / `0x118b04` | read by `0xbb440` | candidate |
+| `IsCameraInLiquid(shell)` | cshell.dll | `0xcde20` | `shell+0x13c8` +0x180, set by `0xb9cc0` | candidate |
+| `CPlayerObj::WriteContainers(msg)` / `WriteContainer` | object.lto | `0xf0230` / `0xf0100` | ≤ 32 entries, volume +0x54/+0x78/+0x74/+0x70/+0x85 | candidate |
+| `CVolume` ctor / PreCreate / AffectPhysics / Damage / Update | object.lto | `0x34130` / `0x343d0` / `0x34f40` (vt+0x34) / `0x34cf0` (vt+0x70) / `0x34a60` | ClassDef `0x12de20`, vtable `0x119520`; +0x54 id, +0x58 tick, +0x64 damage, +0x68/+0x6c spread, +0x70 visc idx, +0x74 grav idx, +0x78 current, +0x85 hidden | candidate |
+| `CWater` ctor / PreCreate | object.lto | `0x367d0` / `0x36870` | ClassDef `0x12dfa8`, vtable `0x1195bc`, code 1; other liquids in [movement.md](movement.md) | candidate |
+| `RandomSpread(base, lo, hi)` | object.lto | `0xd6aa0` | volume damage amount | candidate |
 | PhysicsLT (KPC) slots | both | vt+0x10 GetVelocity, +0x14 SetVelocity, +0x2c SetObjectDims(h,min,max,flags), +0x40 MoveObject(h,pos,teleport), +0x44 GetStandingOn, +0x4c GetGlobalForce, +0x50 SetGlobalForce, +0x5c UpdateMovement | call sites above |
 
 ## Weapons and inventory (object.lto)
@@ -335,7 +345,16 @@ From [items.md](items.md); all candidate.
 | `CPlayerObj::SetArmor(id)` / `HasArmor(id)` | object.lto | `0xf2510` / `0xf25f0` | bits 26..31 of `+0x260` |
 | `CPlayerObj::IsDead` | object.lto | `0xf5d30` | vt+0x60; state 2/3 |
 | `grapple_t` ClassDef | object.lto | `0x141bf8` | size 0x80; `InitialUpdate` `0xdc020` user flags2 `0x90000000` |
-| client Scourge grapple trace | cshell.dll | `0x8d2e0` | `MaxGrappleDist`, test `0x10000000`, sends 0x6c/0x6d |
+| client Scourge grapple trace | cshell.dll | `0x8d2e0` | `MaxGrappleDist`, test `0x10000000`, `(pos)` `ret 0xc`; target = hit point → `+0x470`, state `+0x464 = 1` |
+| Scourge grapple state update | cshell.dll | `0x8c5c0` | from `0x8c290` when `+0x464 != 0`; states 1 engage, 2 pull, 3 hang; release test `0x8c6bf` |
+| Scourge `StartFire` / slot 0x10 | cshell.dll | `0x8bc80` / `0x8bbf0` | vt+0x18: while grappling sets `+0x78`; vt+0x10: refuses switch in states 1/2, stops in 3 |
+| grapple engage / stop | cshell.dll | `0x8d660(x,y,z)` / `0x8d6b0` | `0xbe630`+`0xbe6f0(800)`+send 0x6c / `0xbe650`+send 0x6d |
+| send 0x6c / 0x6d | cshell.dll | `0x8d5e0` / `0x8d620` | byte `[0x1c8734]` (local client id) |
+| `MaxGrappleDist` | cshell.dll | `0x111d24` | float, default 512, `[Scourge]` key loaded in ctor `0x8baa0` |
+| MM grapple: set target / clear / speed | cshell.dll | `0xbe630` / `0xbe650` / `0xbe6f0` | `MM+0x10` on, `+0x14..+0x1c` target; `+0x20 = s`, `+0x24 = 2s` |
+| MM grapple: speed off band / near target | cshell.dll | `0xbe670` / `0xbe720(d, snap)` | \|v\| ∉ [0.7, 1.3]·`MM+0x20`; distance ≤ d (snap: `CDE+0x26c` SetObjectPos) |
+| MM velocity update (grapple pull) | cshell.dll | `0xbc560` | gravity `0x20000` off, v = dir·`MM+0x20`, 0 within 75, +300/s to `MM+0x24` |
+| OnMessage 0x6c / 0x6d | object.lto | `0xfe90b` / `0xfe995` | broadcast SFX bytes 0x40, 0x0d/0x0e, client id; payload unread |
 
 ## Game settings and teams (object.lto, Dedicated.exe)
 
