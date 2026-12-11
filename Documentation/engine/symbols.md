@@ -228,6 +228,11 @@ From [players.md](players.md).
 | `CheckFragLimit` | `object.lto` | `0xfc430` | `shell+0x1d4` vs `+0x250` | candidate |
 | `CPlayerObj::GiveItem(id, n, notify)` | `object.lto` | `0xf3440` | Health item 0x17 → `0xf43c0`; sends MID 0x62 | candidate |
 | `CPlayerObj::UpdateAnimFlags` | `object.lto` | `0xf2840` | Packs pitch/yaw/weapon/Fire into user flags | candidate |
+| `CPlayerObj::UpdateAnimation(force)` | `object.lto` | `0xef820` → `0xef850` | Called from `Update` at `0xefd68` after `0xef410`; alive (`+0x198 == 1`): `0xee1b0` picks indices, `0xee430` legs, `0xee470` torso; else random `DeathA..E` (`0xd6720(0x53,0x57)`) | candidate |
+| `CPlayerObj::PickAnims(p, &legs, &torso)` | `object.lto` | `0xee1b0` | `+0x134 & 0x618` → run (`0xede30`) or, with `& 1` Slow, walk (`0xedc70`); else stand (`0xedff0`); crouch = `+0x2a4`; `& 0x800` → attack variant for torso | candidate |
+| `PlayerAnimSet::SetLegs` | `object.lto` | `0xee430` → `0xee3a0` | Table `0x1643d0 + char*0x109c`; `SDE+0x280 SetModelLooping`, `SDE+0x270 SetModelAnimation(player+8, idx)` when the index changes | candidate |
+| `PlayerAnimSet::SetTorso` | `object.lto` | `0xee470` | Table `0x164694 + char*0x109c`; sends MID 0x1e (`MID_PLAYER_TORSO_ANIM`, word idx \| 0x4000/0x6000/0x8000 flags) | candidate |
+| `PlayerAnimSet::Load(hModel, type)` | `object.lto` | `0xead30` | Resolves 0xb1 names (`Stand`=0, `Run`=0xd, `Walk`=0x28, `Jump`=0x51/0x52, `Crouch`=0x58, `CrouchRun`=0x73, `CrouchWalk`=0x8e, ...) with `SDE+0x25c GetAnimIndex` | candidate |
 | `CPlayerObj::ForcePosition` | `object.lto` | `0xf3130` | `++[+0x1b0]`, sends MID 0x14 | candidate |
 | `CPlayerObj::CreateWeapons` | `object.lto` | `0xf48f0` | Fills `+0x5c..+0x8c` with 13 weapon objects | candidate |
 | Weapon base vtable | `object.lto` | `0x11ab64` | Written by base ctor `0x5fbd0` | candidate |

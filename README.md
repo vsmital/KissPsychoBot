@@ -47,7 +47,31 @@ In the game console or the dedicated server console:
 
 ## Settings
 
-Optional: `%LOCALAPPDATA%\kpcbot\kpcbot.ini` (see `kpcbot.ini.example`): `bots`, `skill`, `characters`, `teams` (how many teams bots fill in team games), and the details of each skill level. The command line overrides `bots`, `skill` and `characters`.
+Optional: `%LOCALAPPDATA%\kpcbot\kpcbot.ini` (start from `kpcbot.ini.example`). One `key = value` per line; `#` starts a comment. If any line is not understood or a value is out of its range, the **whole file is ignored** and `kpcbot.log` names the line.
+
+| Key | Values | Meaning |
+|---|---|---|
+| `bots` | 0..15 | bots kept in a multiplayer game (`+bots` overrides) |
+| `skill` | 1..5 | skill level of bots added without one (`+bot_skill` overrides) |
+| `characters` | list of `starbearer`, `beastking`, `celestial`, `demon` or 0..3 | characters bots take in turn (`+bot_characters` overrides) |
+| `teams` | 2..4 | team games: bots join the emptiest of the first N teams |
+| `<level>.<value>` | see below | changes one value of one skill level, e.g. `3.reaction = 0.4` |
+
+### Skill levels
+
+Each level 1..5 is a set of seven values. Angles are in radians (1 radian = 57 degrees).
+
+| Value | Range | What it does | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|---|---|
+| `reaction` | 0.05..5 s | time an enemy must be in sight before the first shot; starts again when the bot loses sight of it | 1.8 | 1.15 | 0.5 | 0.3 | 0.2 |
+| `aim_error` | 0..0.6 rad | largest random aim offset, drawn anew 4 times a second (sideways the full value, up/down half of it) | 0.3 (17°) | 0.17 (10°) | 0.065 (4°) | 0.032 (2°) | 0.018 (1°) |
+| `turn_rate` | 0.5..30 rad/s | how fast the bot can turn its view, in fights and while running around | 2 (115°/s) | 3.2 | 6 | 9 | 12 (690°/s) |
+| `fire_cone` | 0..0.5 rad | how far off target the aim may still be when the bot fires, on top of the target's own width | 0.015 | 0.025 | 0.035 | 0.05 | 0.06 |
+| `vision` | 200..10000 units | farthest distance at which the bot notices an enemy (it also needs a clear line and the enemy within 160° of where it looks, unless already fighting it) | 1200 | 1800 | 3000 | 4000 | 5000 |
+| `awareness` | 0..1 | how much the bot wants items (health, armour, weapons, ammo); low values ignore all but the nearest and most needed | 0.15 | 0.3 | 0.65 | 0.85 | 1 |
+| `agility` | 0..1 | in a fight, the chance of strafing each time it changes step (every 0.6..1.6 s), and 15 % of it the chance of a jump | 0.1 | 0.3 | 0.65 | 0.85 | 1 |
+
+Tips: a lower `aim_error` and a shorter `reaction` make bots hit harder; a larger `fire_cone` makes them fire more often but miss more; `vision` mostly matters on large open levels.
 
 Bots build a navigation graph per level the first time it is played (a second or a few); it is kept in `%LOCALAPPDATA%\kpcbot\nav\`.
 

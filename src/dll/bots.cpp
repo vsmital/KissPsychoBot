@@ -49,7 +49,8 @@ constexpr int kObjHandle = 0x08, kMoveCode = 0x1b0, kPlayerState = 0x198, kYaw =
 constexpr uint32_t kAlive = 1;
 // ServerDE function pointers (cdecl)
 constexpr int kGetObjectPos = 0x1d0, kIsCommandOn = 0x134;
-constexpr int kCommandFire = 31;
+// IsCommandOn ids (players.md, default.cfg AddAction)
+constexpr int kCommandForward = 0, kCommandBackward = 1, kCommandStrafeLeft = 3, kCommandStrafeRight = 4, kCommandFire = 31;
 constexpr float kTurnRate = 1.2f, kSendInterval = 1.0f / 30;
 constexpr float kMinGroundNormal = 0.76f; // steeper ground slides (movement.md)
 
@@ -324,8 +325,24 @@ bool is_bot_player(void *player)
 int __cdecl kp_is_command_on(void *client, int command)
 {
 	for (Bot &b : g_bots)
-		if (b.client && b.client == client)
+		if (b.client && b.client == client) {
+			// The server picks the body animation from the movement commands (players.md, body animation):
+			// any of Forward/Backward/Strafe gives Run, none gives Stand. A moving bot holds the keys of its
+			// movement relative to the way it faces (yaw: forward (sin, cos), right (cos, -sin), left-handed
+			// axes); a diagonal holds two, as a player's would.
+			float speed = sqrtf(b.vel.x * b.vel.x + b.vel.z * b.vel.z);
+			if (speed > 40.0f && command != kCommandFire) {
+				float f = (b.vel.x * sinf(b.yaw) + b.vel.z * cosf(b.yaw)) / speed;
+				float r = (b.vel.x * cosf(b.yaw) - b.vel.z * sinf(b.yaw)) / speed;
+				switch (command) {
+				case kCommandForward: return f > .38f;
+				case kCommandBackward: return f < -.38f;
+				case kCommandStrafeRight: return r > .38f;
+				case kCommandStrafeLeft: return r < -.38f;
+				}
+			}
 			return command == kCommandFire && b.fire_held;
+		}
 	if (spectate() && command == kCommandFire) {
 		void *p = field<void *>(client, kUserData);
 		if (p && field<uint32_t>(p, kPlayerState) != kAlive)

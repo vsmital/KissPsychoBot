@@ -35,6 +35,10 @@ No world change with bots had been run on either host. On the in-game host (`KPC
 
 `KPCBOT_HOST` PM01, `+bots 3 +bot_characters demon,celestial`, then in the game console `bot add Kim 3 the beast king` and `bot add Zed 2 wizard`, 60 s: characters 3, 2, 3 with Punisher and Twister at spawn; Kim joined as character 1 with BeastClaws; `wizard` refused with the list of names; 21 frags, no crash. The ini key `characters` goes through the same settings code (checked on the dedicated server).
 
+## Feedback from the first release (2026-12-11)
+
+Bots seen from a client slid over the floor without leg movement. Every earlier check used logs and single screenshots, which cannot show it. The server picks body animation from the movement command bits, and kpcbot answered no movement command for bots (players.md, body animation). Fix: a moving bot answers the movement keys of its direction (Forward, Backward, StrafeLeft, StrafeRight; diagonals two). Checked with `run-pair.ps1`, `KPCBOT_SPECTATE`, `KPCBOT_TESTSPOT=near:400`, `KPCBOT_NOFIGHT` and a burst of 20 `capture-client.ps1 -Every 0` captures: bots run with a full stride and change pose frame to frame. A 90 s match logging the server's stored command bits (`player+0x134`) against each bot's intent: strafe right gave `0x200`, strafe left `0x400`, backing off `0x10`, never the opposite side.
+
 ## Release
 
 - The launcher finds the game by `--game`, `KPCBOT_GAME`, its own folder, then the uninstall entry `Kiss - Psycho Circus` (`InstallLocation`, else the folder of `UninstallString`); no built-in path. Starting psycho.exe it passes its arguments to the DLL as `KPCBOT_ARGS`, so `+bots` reaches client.exe.

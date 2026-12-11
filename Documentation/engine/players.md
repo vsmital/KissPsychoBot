@@ -92,6 +92,22 @@ Read order: word `uflags` → `player+0x128`; if `uflags & 0x20`: byte (discarde
 
 Plus `0x40&0x80 → 0x200`, `0x20&0x80 → 0x400`. Users: `0xf3250` (Duck → user flag 0x80000), `0xf2840` (Fire → user flag 0x100000; pitch/yaw packed into user flags `SDE+0x1a0/0x1a4`, animation), `0xef960` (Fire|Use 0x2800 respawns a dead player, `+0x198 == 2`), `0xef190` (cmds 93, 91, 5: cheats/spectator). The bits drive animation and respawn, not movement and not firing.
 
+### Body animation (`0xef820`, every `Update`)
+
+Observed 2026-12-11: bots answering no movement command were seen by a client sliding in the stand pose; answering Forward while moving, they run with a full stride (captures from a spectating client.exe, `out/anim-zoom.png`, not in git).
+
+The server picks every player's model animation; clients only play what the engine replicates (cshell has no player animation names). `0xef850`: once `GetTime() >= [+0x2a0]+0xc`, if alive `0xee1b0` chooses from `+0x134` and `+0x2a4`:
+
+| Condition | Legs (main model, `SDE+0x270 SetModelAnimation`) |
+|---|---|
+| `+0x134 & 0x618` (Forward 0x8, Backward 0x10, StrafeRight 0x200, StrafeLeft 0x400) and `& 0x1` (Slow) | `Walk<Weapon>` 0x28.. (crouched `CrouchWalk<Weapon>` 0x8e..) |
+| `+0x134 & 0x618`, no Slow | `Run<Weapon>` 0xd.. (crouched `CrouchRun<Weapon>` 0x73..) |
+| none of 0x618 | `Stand<Weapon>` 0.. (crouched `Crouch<Weapon>` 0x58..) |
+
+Weapon variant from `[[+0x58]+8]` (weapon id). The torso model gets the same choice, or the `...Attack<Weapon>` variant when `+0x134 & 0x800` (Fire), sent as MID 0x1e by `0xee470`. Direction is not used: forward, back and both strafes give the same run/walk animation; no velocity or position-message input is read. Jump (0x51/0x52), `CrouchJump`/`CrouchLand` are loaded but no selector returns them. Crouch comes only from `MID_PLAYER_POSITION` flags 0x10 (`+0x2a4`), not from the Duck command. Animation index table: `0xead30` (symbols.md).
+
+**Bot consequence:** a bot whose `IsCommandOn` answers 0 for movement plays `Stand` forever. Answer Forward (cmd 0) true while the bot moves (any of 0, 1, 3, 4 works), Slow (11) only for walking, and set position flag 0x10 when crouched.
+
 ### `MID_WEAPON_ATTACK` (0x31): firing
 
 Read order: byte `b0`, vector `origin`, vector `dir`, byte `aflags`, then if `aflags&0x80` HOBJECT target (dropped if its `SDE+0x1a8` flags have 0x20000000), `&0x40` word `w`, `&0x20` two vectors → `weapon+0x58`, `+0x64`, `&0x10` word → `weapon+0x74`. Requires `player+0x198 == 1` and `player+0x58 != 0`. Sets `player+0x90 = 1 - frac(w/65535*30)` (`0x105c24`), `player+0x94 = SDE+0x24 GetTime()`, builds `FireInfo` and calls `[player+0x58]->vt+0xc(&FireInfo)`.
@@ -160,7 +176,7 @@ Weapon objects (base vtable `0x11ab64`; `weapon+4` = owner player): `vt+4 0x5fc5
 |---|---|
 | ClassDef | `0x1488c8`: name `0x131c74` `"CPlayerObj"`, parent `0x13fb88` (`"CBaseClass"`), flags 1, construct `0xee6d0` (→ ctor `0xee960`), destruct `0x1b60`, props `0x16869c`, size **0x2b8** (Blood 2 `ClassDef` field order) |
 | vtable | `0x11efb0`; `EngineMessageFn` `0xd3870` (base) dispatches `MID_PRECREATE`→vt+0xc `0xeeda0`, `MID_INITIALUPDATE`→vt+0x10 `0xeee20`, `MID_UPDATE`→vt+0x14 `0xefbc0` |
-| `Update` `0xefbc0` | `SDE+0x1c4 SetNextUpdate(0.001)`; if `+0x120 != 0`: commands `0xef410`, respawn `0xef960`, flags `0xf3250`, weapon `[+0x58]->vt+0x14(frameTime)`, animation `0xf2840`. No movement: position comes only from `MID_PLAYER_POSITION` |
+| `Update` `0xefbc0` | `SDE+0x1c4 SetNextUpdate(0.001)`; if `+0x120 != 0`: commands `0xef410`, body animation `0xef820`, respawn `0xef960`, flags `0xf3250`, weapon `[+0x58]->vt+0x14(frameTime)`, animation `0xf2840`. No movement: position comes only from `MID_PLAYER_POSITION` |
 
 | Offset | Field |
 |---|---|
