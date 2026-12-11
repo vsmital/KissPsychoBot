@@ -26,6 +26,7 @@ Runtime tests run against the real game through `build/kpcbot-launch.exe` (from 
 - `powershell -File tools\run-pair.ps1 -Name <scenario> -Seconds 40 [-Setup 'startultimate 1'] [-Exec 'bot add Gene']`: dedicated server plus one `client.exe` joining on loopback; `-Setup` lines run on the server before `start` (game variables take effect when a world starts), `-Exec` lines after it.
 - `powershell -File tools\capture-client.ps1 -Wait 30 -Count 3 -Every 4 -Prefix <name>`: screenshots of the running client window to `out/<name>-<i>.png` (run it alongside `run-pair.ps1`).
 - `powershell -File tools\package.ps1`: builds and zips the release (launcher, DLL, README, LICENSE, NOTICE, `kpcbot.ini.example`) into `out\release\kpcbot-<date>.zip`.
+- CI (`.github/workflows/build.yml`, GitHub Actions on `windows-2022`): on every push and pull request, `check-docs.py`, then `package.ps1`; uploads the zip and the PDBs as artifacts. It needs no game files and runs no in-game test.
 - `powershell -File tools\run-client.ps1 -Name <scenario> -Seconds 45 [-World worlds/deathmatch/PM01 | -Menu] [-Extra '+bots 3']`: the same for `client.exe` in a window (`+runworld` is single player; `-Menu` with `KPCBOT_HOST` hosts multiplayer). The game rewrites `autoexec.cfg` in its folder on exit; the script backs it up to `out/backup/` and restores it.
 
 ## Bot settings

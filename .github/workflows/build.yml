@@ -1,0 +1,39 @@
+# Build kpcbot (32-bit MSVC, CMake, Ninja) and package the release zip. No game files are needed;
+# in-game tests need the game installed and are run locally (Documentation/testing.md).
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Check docs
+        run: python tools/check-docs.py
+
+      - name: Build and package
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tools\package.ps1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kpcbot-release
+          path: out/release/*.zip
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kpcbot-pdb
+          path: build/*.pdb
