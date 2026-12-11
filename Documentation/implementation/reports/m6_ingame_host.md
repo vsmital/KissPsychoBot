@@ -39,6 +39,16 @@ No world change with bots had been run on either host. On the in-game host (`KPC
 
 Bots seen from a client slid over the floor without leg movement. Every earlier check used logs and single screenshots, which cannot show it. The server picks body animation from the movement command bits, and kpcbot answered no movement command for bots (players.md, body animation). Fix: a moving bot answers the movement keys of its direction (Forward, Backward, StrafeLeft, StrafeRight; diagonals two). Checked with `run-pair.ps1`, `KPCBOT_SPECTATE`, `KPCBOT_TESTSPOT=near:400`, `KPCBOT_NOFIGHT` and a burst of 20 `capture-client.ps1 -Every 0` captures: bots run with a full stride and change pose frame to frame. A 90 s match logging the server's stored command bits (`player+0x134`) against each bot's intent: strafe right gave `0x200`, strafe left `0x400`, backing off `0x10`, never the opposite side.
 
+
+## Spectators (2026-12-11)
+
+`run-pair.ps1` with `KPCBOT_ARGS='+bot_spectators 1'`, the user's ini (4 bots) and `KPCBOT_CEXEC` typing `spectator` in the client; a temporary log sampled the human player every 2 s (object flags, health, bots targeting it).
+
+- The server logged "console command `spectator` allowed"; after the client's `spectator` the player's flags went from `0x010d2c8f` to `0x010d0c8f` (solid bit off), and back when typed again.
+- Spectator from 0.5 s to 60 s: health 100 throughout, no bot targeting it after the first 2 s; as a normal player afterwards: targeted in 11 of 27 samples, killed twice. The 2 s were a bot remembering its enemy; fixed (a spectating enemy is forgotten), rerun: 0 of 28 samples.
+- In the rerun a bot respawned at the spawn point where the idle spectator floated and killed it (telefrag). The spectator respawned and stayed a spectator. README warns to move away from spawn points.
+- In one run the spectator's position moved without scripted input, probably someone using the open game window; not explained by the log.
+- Flying itself was not driven or watched in these runs.
 ## Release
 
 - The launcher finds the game by `--game`, `KPCBOT_GAME`, its own folder, then the uninstall entry `Kiss - Psycho Circus` (`InstallLocation`, else the folder of `UninstallString`); no built-in path. Starting psycho.exe it passes its arguments to the DLL as `KPCBOT_ARGS`, so `+bots` reaches client.exe.

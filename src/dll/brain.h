@@ -22,6 +22,7 @@ struct BotSettings {
 	unsigned skill = 3;
 	unsigned teams = 2; // team games: bots join the emptiest of the first `teams` teams (2..4)
 	unsigned bots = 0;  // bots added when a multiplayer world starts (0..15)
+	bool spectators = false; // players may use the console command `spectator`; bots ignore them meanwhile
 	// Characters bots take in turn by slot (0 Starbearer, 1 Beast King, 2 Celestial, 3 Demon).
 	std::array<int, 16> characters = {0, 1, 2, 3};
 	unsigned character_count = 4;

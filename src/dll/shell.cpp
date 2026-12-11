@@ -1,6 +1,7 @@
 // The engine/game boundary (Documentation/engine/interface.md): wrap object.lto's
 // GetServerShellFunctions, then swap entries of the server shell's callback table.
 #include "dll/kpcbot.h"
+#include "dll/brain.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -30,6 +31,24 @@ UpdateFn g_update;
 PostStartWorldFn g_post_start;
 ClientEnterWorldFn g_enter;
 void *g_shell;
+HMODULE g_object; // object.lto, a known build
+
+// Console command 0x2d `spectator` (players.md, MID_CON_COMMAND): the shell ctor registers it with flags 3
+// (local client only, not in multiplayer). With the `spectators` setting kpcbot clears them.
+constexpr uintptr_t kSpectatorCommandFlags = 0x16d8a0 + 4 * 0x2d;
+
+void allow_spectators()
+{
+	if (!g_object || !bot_settings().spectators)
+		return;
+	auto *flags = reinterpret_cast<uint32_t *>(reinterpret_cast<uint8_t *>(g_object) + kSpectatorCommandFlags);
+	if (*flags != 3) {
+		kp_log("spectators: command flags %u, expected 3; left alone", *flags);
+		return;
+	}
+	*flags = 0;
+	kp_log("spectators: console command `spectator` allowed");
+}
 void *g_server_de;
 
 uint32_t g_ticks, g_ticks_window;
@@ -99,6 +118,7 @@ void *__cdecl kp_create_shell(void *server_de)
 		return shell;
 	g_shell = shell;
 	g_ticks = 0;
+	allow_spectators();
 	g_update = static_cast<UpdateFn>(*entry(shell, kUpdate));
 	g_post_start = static_cast<PostStartWorldFn>(*entry(shell, kPostStartWorld));
 	g_enter = static_cast<ClientEnterWorldFn>(*entry(shell, kClientEnterWorld));
@@ -153,6 +173,7 @@ FARPROC kp_wrap_export(HMODULE module, const char *name, FARPROC original)
 	kp_log("lookup %s in %ls (module %p): build %d", name, path, (void *)module, build);
 	if (build < 0)
 		return original;
+	g_object = module;
 	if (setup) {
 		g_setup = reinterpret_cast<ObjectDLLSetupFn>(original);
 		return reinterpret_cast<FARPROC>(kp_object_dll_setup);

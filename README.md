@@ -33,6 +33,9 @@ The dedicated server ignores game settings on its command line (`+fraglimit 20` 
 - `+bots N`: bots to keep in a multiplayer game (0..15).
 - `+bot_skill N`: their skill, 1 (weak) to 5 (strong); default 3.
 - `+bot_characters demon,starbearer`: the characters bots take in turn (`starbearer`, `beastking`, `celestial`, `demon`, or 0-3); default all four. The Demon and the Starbearer fight best: the characters differ through their melee weapons.
+- `+bot_spectators 1`: players may watch as spectators (below).
+
+**Watch the bots as a spectator:** with `spectators = 1` in the settings (or `+bot_spectators 1` on the server's command line), type `spectator` in the game console: you fly through walls and the bots leave you alone. Type it again to play. Only the server needs the setting; players join with the plain game. A spectator is still a player in the game: visible to others, on the scoreboard, and killed by anyone spawning where they float, so move away from spawn points. Without the setting the game refuses the command in multiplayer.
 
 ## Console
 
@@ -55,6 +58,7 @@ Optional: `%LOCALAPPDATA%\kpcbot\kpcbot.ini` (start from `kpcbot.ini.example`). 
 | `skill` | 1..5 | skill level of bots added without one (`+bot_skill` overrides) |
 | `characters` | list of `starbearer`, `beastking`, `celestial`, `demon` or 0..3 | characters bots take in turn (`+bot_characters` overrides) |
 | `teams` | 2..4 | team games: bots join the emptiest of the first N teams |
+| `spectators` | 0 or 1 | 1: players may use the console command `spectator`, and bots ignore spectators (`+bot_spectators` overrides); default 0 |
 | `<level>.<value>` | see below | changes one value of one skill level, e.g. `3.reaction = 0.4` |
 
 ### Skill levels

@@ -195,6 +195,9 @@ From [players.md](players.md).
 
 | Name | Module | RVA | Evidence | Status |
 |---|---|---|---|---|
+| `MID_CON_COMMAND` flags table | `object.lto` | `0x16d8a0` (+4·id), handlers `0x16d98c` | filled by `0xfba60` from the shell ctor; dispatch `0xfb910`; `spectator` (0x2d) flags 3 | confirmed (run 2026-12-11: flags read 3; set to 0, a client's `spectator` was granted) |
+| `ServerDE+0x1f8` GetObjectFlags(HOBJECT) | `server.dll` | `0x28233` | [serverde.md](serverde.md) | confirmed (run 2026-12-11: a player reads `0x010d2c8f`, bit `0x2000` cleared by the client's `spectator`) |
+| Spectator toggle | `cshell.dll` | `0xc3920` → `0xbd1a0` | clears client object flag `0x2000`, sends `MID_PLAYER_FLAGS` `0x22` (`0xcd3c0`); server `0xf2da0` copies it | confirmed (run 2026-12-11) |
 | `CServerShell::OnAddClient` | `object.lto` | `0xfdf50` | Shell vtable `0x11f1c0` slot 2; logs `"OnAddClient (id %d)"` | candidate |
 | `CServerShell::OnClientEnterWorld(hClient, data, len)` | `object.lto` | `0xfe2a0` | Slot 4; log `"OnClientEnterWorld..."`; copies 0x44 dwords to `0x15ba58`, returns `0xfe0a0` result | confirmed (run 2026-12-10) |
 | `CServerShell::OnClientExitWorld` | `object.lto` | `0xfe320` | Slot 5; `SetClientUserData(h, 0)` | candidate |

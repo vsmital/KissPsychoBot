@@ -53,7 +53,7 @@ Names from the game's own table `0x142c24` (`char *[0x74]`, indexed by id, used 
 | 0x32 | `MID_WEAPON_STOP_ATTACK` | inline | `[player+0x58]->vt+0x10()` |
 | 0x36 | `MID_INVENTORY_REMOVE_MULTI` | `0x1025f0([player+0x54], b, b, 0)` | |
 | 0x29, 0x2a | `MID_LOAD_GAME`, `MID_SAVE_GAME` | `0xff470`, `0xff080` | |
-| 0x3b | `MID_CON_COMMAND` | `0xfb910` | |
+| 0x3b | `MID_CON_COMMAND` | `0xfb910` | byte command id (≤ 0x3b), flags `[0x16d8a0+4·id]`, handler `[0x16d98c+4·id]`, both filled by `0xfba60`. Flag 1 refuses unless `SDE+0xec` GetClientInfoFlags has bit 1 (CIF_LOCAL by the SDK); flag 2 refuses while `shell+0x1d0` is 1–4 (multiplayer). The client console commands `noclip` (id 0x2c) and `spectator` (0x2d; cshell `0xc39d0` → `0xc3680` sends `0x3b` with the id and 1) are registered by `0xfba60` (called from the shell ctor `0xfd040`) with flags 3, so a deathmatch server refuses them. Accepted, the handler (`0xfa550` → `0xf96f0`) only sends `0x3e` back with the id ([spectator mode](#spectator-mode)) (static, candidate) |
 | 0x3c, 0x70 | `MID_PLAYERCAM_TARGET`, `MID_DEBUG1` | `0xfc8e0`, `0xfc750` on `[player+0x98]` | |
 | 0x3d, 0x3f, 0x40 | cinematic, pause, unpause | | |
 | 0x5e | `MID_HUD_INV_USE` | `0xf3750` | |
@@ -238,3 +238,12 @@ Game options (`shell+0x1d0` block, console handlers `0xf9da0..`): +0x1d0 game ty
 Open: what the server weapons do with `b0` (always 0xff from the client) and `aflags` 0x01; which powerups the client timers `[[shell+0x17b8]+0x2c]+0xb4/+0xc8` are; the name of the auto-aim setting `[[0x1d30e4]+0x904]`; +0x258/+0x25c; armour; when state 3 becomes 2; the spawn point choice (InitialUpdate `0xeee20` → `0xe01a0`).
 
 Addresses and their status: [symbols.md](symbols.md).
+
+## Spectator mode
+
+Static 2026-12-11; the grant, the flag and the server's copy confirmed by runs the same day ([report](../implementation/reports/m6_ingame_host.md#spectators-2026-12-11)). The mode is client-side; the server only grants it (`0x3b` above).
+
+- cshell `0xc5640` handles `0x3e`: id 0x2b → `0xab150`, 0x2c → noclip `0xc3850`, 0x2d → spectator toggle `0xc3920`, 0x31 → `0xcab70`, else "ConfirmCommand: Unknown command."
+- `0xc3920` toggles byte `MM+0x5c` through `0xbd1a0` (MM = `[shell+0x5c]`, the move manager; `MM+0x38` its client physics object). On: `0xbd0d0(MM, 0)`, clears object flag `0x2000` (FLAG_SOLID by the SDK), zeroes `MM+0x58` and `MM+0x61`, prints "Spectator mode ON". Off: sets flags `0x22000`, zeroes `MM+0x54`, moves the object up by `[0xfd218]`, prints "Spectator mode OFF".
+- Both then call `0xcd3c0`: `MID_PLAYER_FLAGS` `0x22` with `0xdab60`'s byte (bit0 = flag 0x2000, bit1 = 0x200000, bit2 = `CDE+0x2a8` bit 1); the server (`0xf2da0`) copies bits 0/1 onto the player object's flags 0x2000/0x200000.
+- So a spectator is still a player on the server: in the world, visible (FLAG_VISIBLE untouched), on the scoreboard, only not solid. Movement in fly mode: [movement.md](movement.md#groundair-step-0xbc3c0), spectator row. Observed: a spectator lost no health in 45-60 s among 4 fighting bots that ignored it; it was still killed by a bot respawning at its position (the spawn kills whoever stands there, solid or not). Whether a shot aimed at a spectator hits it is open.

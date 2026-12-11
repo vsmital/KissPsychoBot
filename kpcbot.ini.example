@@ -14,6 +14,9 @@ skill = 3
 # Team games: bots join the emptiest of the first N teams (2..4).
 teams = 2
 
+# 1: players may type `spectator` in the game console to fly around and watch; bots ignore them meanwhile.
+# spectators = 1
+
 # Skill levels: <level>.<value> = number changes one value of one level (1..5).
 # Defaults and details: README.md, "Skill levels". Angles in radians (1 rad = 57 degrees).
 #   reaction   0.05..5      seconds an enemy must be in sight before the first shot

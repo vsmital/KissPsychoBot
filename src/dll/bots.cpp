@@ -48,7 +48,8 @@ constexpr int kMaxHealth = 0x1c8;
 constexpr int kObjHandle = 0x08, kMoveCode = 0x1b0, kPlayerState = 0x198, kYaw = 0xfc, kHealth = 0x1cc, kFrags = 0x250;
 constexpr uint32_t kAlive = 1;
 // ServerDE function pointers (cdecl)
-constexpr int kGetObjectPos = 0x1d0, kIsCommandOn = 0x134;
+constexpr int kGetObjectPos = 0x1d0, kIsCommandOn = 0x134, kGetObjectFlags = 0x1f8;
+constexpr uint32_t kFlagSolid = 0x2000;
 // IsCommandOn ids (players.md, default.cfg AddAction)
 constexpr int kCommandForward = 0, kCommandBackward = 1, kCommandStrafeLeft = 3, kCommandStrafeRight = 4, kCommandFire = 31;
 constexpr float kTurnRate = 1.2f, kSendInterval = 1.0f / 30;
@@ -280,6 +281,16 @@ int kp_bot_kick_all()
 
 namespace
 {
+// A player in spectator mode is not solid (players.md, spectator mode).
+bool spectating(void *player)
+{
+	void *sde = kp_server_de();
+	if (!sde || !bot_settings().spectators)
+		return false;
+	using Fn = uint32_t(__cdecl *)(void *);
+	return !(field<Fn>(sde, kGetObjectFlags)(field<void *>(player, kObjHandle)) & kFlagSolid);
+}
+
 Vec object_pos(void *player)
 {
 	Vec v = {};
@@ -1190,7 +1201,7 @@ void sense(Bot &b, const KpNav *nav, float dt)
 		void *p = field<void *>(c, kUserData);
 		if (field<uint32_t>(c, kState) != kInWorld || !p || p == b.player ||
 		    field<uint32_t>(p, kPlayerState) != kAlive || !kp_bots_enemies(b.player, p) || no_fight ||
-		    (spectate() && !is_bot_player(p)))
+		    (spectate() && !is_bot_player(p)) || spectating(p))
 			continue;
 		Vec v = object_pos(p);
 		float dx = v.x - b.pos.x, dy = v.y - b.pos.y, dz = v.z - b.pos.z;
@@ -1226,7 +1237,7 @@ void sense(Bot &b, const KpNav *nav, float dt)
 		if (b.enemy_visible)
 			b.next = 0; // plan the chase from here
 		b.enemy_visible = false;
-		if (field<uint32_t>(b.enemy, kPlayerState) != kAlive)
+		if (field<uint32_t>(b.enemy, kPlayerState) != kAlive || spectating(b.enemy))
 			b.enemy = nullptr;
 	}
 }

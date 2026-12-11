@@ -74,6 +74,10 @@ BotSettings load()
 			ok = eq && bot_character_list(eq + 1, out);
 			continue;
 		}
+		if (!_stricmp(key, "spectators")) {
+			ok = (v == 0 || v == 1) && value[0] >= '0' && value[0] <= '1';
+			out.spectators = v == 1;
+		}
 		if (!_stricmp(key, "bots")) {
 			ok = v >= 0 && v <= 15;
 			out.bots = static_cast<unsigned>(v);
@@ -84,7 +88,8 @@ BotSettings load()
 		kp_log("bots: %s line %d not understood: settings file ignored", path, n);
 		return s;
 	}
-	kp_log("bots: settings from %s (default skill %u, bots %u)", path, out.skill, out.bots);
+	kp_log("bots: settings from %s (default skill %u, bots %u, spectators %d)", path, out.skill, out.bots,
+	       out.spectators);
 	return out;
 }
 
@@ -104,6 +109,8 @@ void command_line(BotSettings &s)
 			s.bots = static_cast<unsigned>(v);
 		else if (sscanf_s(p, "+bot_skill %d", &v) == 1 && v >= 1 && v <= 5)
 			s.skill = static_cast<unsigned>(v);
+		else if (sscanf_s(p, "+bot_spectators %d", &v) == 1 && (v == 0 || v == 1))
+			s.spectators = v == 1;
 		else {
 			char list[128];
 			if (sscanf_s(p, "+bot_characters %127s", list, (unsigned)sizeof list) == 1 && !bot_character_list(list, s))
