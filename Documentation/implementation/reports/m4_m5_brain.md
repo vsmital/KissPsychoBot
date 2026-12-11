@@ -76,7 +76,19 @@ The Galaxion hits and kills (its vortex takes a full-health player to 0). Self-k
 
 Seen in passing: with `startultimate 1`, Starbearer bots hit with the Stargaze in under half their probed shots (24/53, 18/46) and scored 10 and 2 frags against 30-99 for the others.
 
+## Stargaze (2026-12-11)
+
+The server's star picks up to 5 targets in a 45-degree cone, re-checks them 1.0 s later from the shooter's view and deals 800·(1 − d/2000)² to each only once a client confirms it with message 0x6e; the game's client sends that when its star effect ends ([weapons.md](../../engine/weapons.md#stargaze)). Bots run no client, so in a bots-only game the Stargaze never hurt anyone. Fix: the shooting bot sends 0x6e for every living player within 2100 at 1.2 s; band 0-700 → 250-1100 (160 damage at 1100).
+
+| Run (`startultimate 1`) | Starbearer | Stargaze probes |
+|---|---|---|
+| 1v1 PM01 vs Demon, before | 3 frags, 49 deaths | 14 shots, 0 hit |
+| bot sends 0x6e | 9 / 44 | 18, 8 hit (all kills); most misses: the shooter died within the 1 s |
+| + band 250-1100 | 20 / 30 (Demon 29) | 41, 18 hit, 17 kills |
+| 8 bots PM07, last version | 44 and 37 frags (before: 10 and 2) | |
+
+With a human in the game, that player's client also sends 0x6e for stars it sees; a second confirmation changes nothing (it only clears the flag).
+
 ## Open
 
 - The real size of solid models.
-- Stargaze use: under half the probed shots hit (seen with `startultimate 1`; Stargaze pickups are rare in normal play).

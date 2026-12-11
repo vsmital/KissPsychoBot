@@ -41,6 +41,7 @@ constexpr uint32_t kGotHello = 0x100, kLocal = 2;
 constexpr uint32_t kInWorld = 3;
 constexpr uint8_t kMultiplayerInit = 0x17;
 // Client messages (Documentation/engine/players.md; formats as recorded from a real client 2026-12-10).
+constexpr uint8_t kStarTrigger = 0x6e; // MID_UFLAG2_WP_TRIGGER: one object, clears its user flags2 0x4000000
 constexpr uint8_t kPlayerPosition = 0x10, kPlayerUpdate = 0x11, kPlayerReady = 0x15, kWeaponSelectReady = 0x2d, kWeaponAttack = 0x31;
 // CPlayerObj fields
 constexpr int kMaxHealth = 0x1c8;
@@ -78,6 +79,7 @@ struct Bot {
 	void *probe_target;
 	float probe_health, probe_min; // health at the shot; lowest since (0 once dead)
 	float probe_dist, probe_self;  // distance at the shot; the shooter's own lowest health since
+	float star_confirm;            // seconds until the Stargaze targets are confirmed (0: none pending)
 	double probe_at;
 	uint8_t probe_weapon;
 	// Navigation (route over the world's graph).
@@ -1328,6 +1330,8 @@ Vec fight(Bot &b, const KpNav *nav, const BotSkill &sk, float dt)
 		float cp = cosf(b.view_pitch);
 		float health = field<float>(b.enemy, kHealth); // before: the game applies an instant hit inside fire()
 		fire(b, from, {sinf(b.view_yaw) * cp, sinf(b.view_pitch), cosf(b.view_yaw) * cp}, w->aflags);
+		if (w->id == 14)
+			b.star_confirm = 1.2f;
 		if (!b.probe_target) {
 			b.probe_target = b.enemy;
 			b.probe_health = health;
@@ -1411,6 +1415,29 @@ void move(Bot &b, float dt)
 			log_inventory(b);
 			b.weapon = 0; // respawned: choose again
 			b.item_goal = -1;
+		}
+	}
+	// Stargaze: its server object deals damage to each target only after a client confirms it with
+	// MID_UFLAG2_WP_TRIGGER, which the game's client sends when its star effect ends; bots run no client.
+	// 1.2 s after the shot (past the 1.0 s re-check) confirm every living player within reach; for one the
+	// star did not pick the message changes nothing (weapons.md, Stargaze).
+	if (b.star_confirm > 0 && (b.star_confirm -= dt) <= 0) {
+		void *srv = server();
+		uint8_t *sentinel = static_cast<uint8_t *>(srv) + kClientList;
+		for (void *n = field<void *>(srv, kClientList + 4); n && n != sentinel; n = field<void *>(n, 4)) {
+			void *c = field<void *>(n, 8);
+			void *p = field<void *>(c, kUserData);
+			if (field<uint32_t>(c, kState) != kInWorld || !p || p == b.player ||
+			    field<uint32_t>(p, kPlayerState) != kAlive)
+				continue;
+			Vec v = object_pos(p);
+			float dx = v.x - b.pos.x, dy = v.y - b.pos.y, dz = v.z - b.pos.z;
+			if (dx * dx + dy * dy + dz * dz > 2100.0f * 2100.0f)
+				continue;
+			KpMessage m;
+			kp_msg_begin(&m);
+			kp_msg_put(&m, field<void *>(p, kObjHandle));
+			kp_msg_deliver(b.client, kStarTrigger, &m);
 		}
 	}
 	if (b.probe_target) {

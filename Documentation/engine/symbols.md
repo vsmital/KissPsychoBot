@@ -174,6 +174,21 @@ From [serverde.md](serverde.md).
 | `StartMessage` / `EndMessage` | `server.dll` | `0x24faf` / `0x25244` | ServerDE vtable `+0xac/+0xb4` | candidate |
 | `RunGameConString` / `GetGameConVar` | `server.dll` | `0x245f8` / `0x2468a` | CommonLT vtable `+0x28/+0x34` | candidate |
 
+### Object handles in messages
+
+Packets are byte-aligned (no bit packing): buffer `pkt+0x58`, read position word `pkt+0x3c`; the message reader/writer (`LMessage`) is embedded at `pkt+8`, its `+8` = packet, its `+4` = object handler. An object is one little-endian **16-bit id**, `0xffff` = NULL; on a network packet (`pkt+0x44` bit 0 clear) the id is the engine object's `+0x70` word.
+
+| Name | Module | RVA | Evidence | Status |
+|---|---|---|---|---|
+| `CSBase::ReadFromMessageObject(hRead)` | `server.dll` | `0x610a` | ServerDE vtable `0x4273c` +0x64 (object.lto `0xfea92` calls `[g_pServerDE]+0x64`); string at `0x612f`; calls reader `vt+0x38(&hObj)`, returns hObj; `ret 4` | candidate |
+| `LMessage` vtable (reader/writer) | `server.dll` | `0x42464` | ctor `0x13f2c`; slot 1 `0x13f62` byte via `0x1202e`; `+0x38` ReadObject `0x140fb`: if `this+4` handler, `handler->vt[0](this, &hObj)`, else reads a word (`0xc9ec`) and returns NULL | candidate |
+| Server object handler (`mgr+0x30c`) | `server.dll` | vtable `0x42a28`, ctor `0x2bf26` | created at `0x293de` (`this+4` = server mgr); copied into each client packet's reader `+4` by `0x2bd05` (`pkt+0xc = mgr+0x30c`) before `OnMessage` (`0x215a7`) | candidate |
+| handler `ReadObject` (slot 0) | `server.dll` | `0x2bf38` | word `id` (`0xc9ec`); `0xffff` → NULL; network: `id < mgr+0x410` and `mgr+0x40c[id*8]` byte == 1 → HOBJECT = `[mgr+0x40c + id*8 + 4]`; `pkt+0x44` bit 0 set (save/load): searches the 11 object lists `g_pServerMgr+0x6ac` for `obj+0x72 == id` | candidate |
+| handler `WriteObject` (slot 1) | `server.dll` | `0x2bfc3` | writes word `hObj+0x70` (save/load: `+0x72`), NULL → `0xffff`, via `0xca59` | candidate |
+| object id `obj+0x70` (word) | `server.dll` | `0x2a87a` | object creation `0x2a765`: `obj+0x70 = id`, table `mgr+0x40c[id] = {byte 1, obj}`; HOBJECT = this engine object pointer | candidate |
+| `CSBase::WriteToMessageObject` (ClientDE `+0x38`) | `client.exe` | `0x1dfe0` | ClientDE vtable `0x975c0` slot `+0x38`, string `0xa1004`; calls writer `vt+0x78` (`0x3c900` in `LMessage` vtable `0x97b28`) → `[writer+4]->vt[1](writer, hObj)` | candidate |
+| client object handler | `client.exe` | vtable `0x97890` | slot 1 `0x16b30` writes word `hObj+0x70` (NULL branch `0x16bf8`); slot 0 `0x16a80` reads word, `0xffff` → NULL, else lookup `0x56a0` | candidate |
+
 ## Players and weapons (object.lto, cshell.dll)
 
 From [players.md](players.md).
@@ -340,6 +355,11 @@ From [weapons.md](weapons.md); all candidate.
 | `Galaxion::FireVortex(player, info, flag)` | `0x57020` | creates the vortex, aim trace (flags 7, filter `0x102730` skips shooter, pierces non-world objects), base = world hit point, axis = normal, length ≤ `MaxVacuumDist`; candidate |
 | `galaxionProjectile_t` | ClassDef `0x131c00`, create `0x56ec0`, ctor `0x56f10`, vtable `0x11a9b4`, `Update` `0x57c80`, gather `0x57840` | +0x54 base, +0x60 normal, +0x6c length, +0x94/+0xa8/+0xbc timers, +0xd0 weapon, +0xd4 shooter HOBJECT, +0xd8 count, +0xdc 100 × 0x1c entries (hobj, class idx, vel, w), +0xbcc last time; candidate |
 | Galaxion settings | `0x131b48` VacuumTime 2.0, `0x131b4c` VacuumRadius 400, `0x131b50` MaxVacuumDist 1000, `0x131b54` StartDelayTime 1.0 (defaults; `0x56d00` reads `[Galaxion]`) | candidate |
+| `Stargaze::FireStar(player, info)` | `0x5cf40` | creates `stargazeProjectile_t` (`0x5cda0`), copies FireInfo 0x40 bytes to +0x54, +0x94 = 10 s, +0xac = shooter HOBJECT, select pass `0x5d080(this, 0)`, +0x1f8 = 1.0 s, update 0.05 s; candidate |
+| `stargazeProjectile_t` | ClassDef `0x132cb0` (size 0x210), ctor `0x5cdf0`, vtable `0x11aab4`, `Update` slot 5 `0x5d970`, select `0x5d080(this, final)`, save `0x5de30` | +0x54 origin, +0x60 rotation, +0x70 forward, +0x94 life timer, +0xa8 weapon, +0xac shooter, +0xb0 marked count, +0xb4 slot count, +0xb8 20 × 0x10 slots {hobj, dist (99999), byte skipDeadCheck, byte keep, factor 1.0} (ctor `0x5ce80`), +0x1f8 delay timer, +0x20c last time; candidate |
+| Stargaze settings | `0x132ca8` DamageDist (default 1000; DM file 2000), `0x132cac` MaxToDamaged (default 5, ≤ 20; not in the file); read by weapon ctor `0x5cbd0`; cone half-angle π/4 const `0x11ab28` | candidate |
+| `MID_UFLAG2_WP_TRIGGER` 0x6e (client → server) | `0xfea86` | `ReadFromMessageObject` (`CSBase vt+0x64`; payload = one 16-bit object id, [Object handles in messages](#object-handles-in-messages)), clears user flags2 `0x4000000` of that object; no sender check; only clearer of the bit in object.lto (`and 0xfbffffff` only here and on `player+0x260`); confirmed 2026-12-11: bots-only 1v1, Stargaze 0/14 shots did damage without it, 8/18 and 18/41 (nearly all kills) with the bot sending it, object as our reader's raw HOBJECT |
+| Stargaze client star → sends 0x6e | `cshell.dll` `0x91da0` / `0x92c90` | per-target effect: flight object +0x44 (`0x92210` states 0..2), when done builds the blast object `0x92c90(pos, target)` whose ctor sends `StartMessage(0x6e)`, `WriteObject(target)` (`0x92fda`..`0x92fff`); candidate |
 | Vortex class table | `0x131b58` | 14 × {class name, damage factor, pull factor}; CPlayerObj 1/1; candidate |
 | Trace filters | `0x102730` `hObj && hObj != userData`; `0x102770` (PhysicsLT `+0x48` test, then `SDE+0x2d8`) | candidate |
 | `Timer` helpers | `0xdd2a0` Start(t), `0xdd350` Tick(dt) → progress 0..1, `0xdd3e0` Tick → done, `0xdd420` Tick → still running | candidate |

@@ -207,7 +207,7 @@ const BotWeapon *bot_weapon(uint8_t id)
 	    {9, "ZeroCannon", .75f, 0, 1800, 0, .1f, false, false, 0x12, 0},
 	    {10, "Windblade", .85f, 250, 1200, 1024, .7f, false, true, 0x13, 0},
 	    {13, "SpiritLance", .9f, 200, 3000, 0, .1f, false, false, 0x14, 0},
-	    {14, "Stargaze", .95f, 0, 700, 0, 1.56f, false, false, 0x12, 0},
+	    {14, "Stargaze", .95f, 250, 1100, 0, 1.56f, false, false, 0x12, 0}, // 800*(1-d/2000)^2 after 1 s: 160 at 1100
 	    {6, "Twister", .65f, 0, 110, 0, .1f, true, false, 0, 0, true}, // sphere 104 from the eye touching the body
 	    {11, "Draco", .92f, 0, 450, 0, .1f, false, false, 0x11, 0, true},
 	    {12, "Galaxion", .7f, 500, 1500, 0, 1.03f, false, true, 0x13, 0x20}, // vacuum pulls from 1000: the shooter too

@@ -40,10 +40,10 @@ Ammo items: 0x11 `MagmaAmmo` (fire), 0x12 `WaterAmmo`, 0x13 `AirAmmo`, 0x14 `Ear
 | 11 | Draco (char 3) | `0x155cd8` | 0x11 | 12 /s | 200 | 0.1 | 600-1200 /s | held beam (object made on Select) | `0x55120` |
 | 12 | Galaxion (char 2) | `0x155f18` | 0x13 | 80 | 200 | 1.023 | 140-280 | vortex on the first world surface along the aim (passes through objects), axis = surface normal: 0.2 s delay, 1.0 s vacuum, r 192 (+ target width), length ≤ 1000; hurts the shooter at ×0.5 ([below](#galaxion-vortex)) | `0x5cc80` → `0x57020` |
 | 13 | SpiritLance (char 1) | `0x156338` | 0x14 | 80 (`DeathmatchAmmoPerShot`) | 200 | 0.1 | 100-250 (DM) | hitscan line ≤4000, hits every object within 32 of it; reflects | `0x5b990` → `0x5b9d0` |
-| 14 | Stargaze (char 0) | `0x156470` | 0x12 | 80 | 200 | 1.557 | 800 near → 100 at 2000 | cone effect object from origin/dir | `0x5cc80` → `0x5cf40` |
+| 14 | Stargaze (char 0) | `0x156470` | 0x12 | 80 | 200 | 1.557 | 800·(1 − d/2000)², no minimum | ≤5 targets in a 45° cone within 2000, chosen at the shot and re-checked 1.0 s later from the shooter's view; damage only after a client confirms with `0x6e` ([below](#stargaze)) | `0x5cc80` → `0x5cf40` |
 
 Notes:
-- Keys the code does not read: Galaxion `VacuumMaxDist` (code reads `MaxVacuumDist`, default 1000 at `0x131b50`), Windblade `TimeToMaxSpeed` (code reads `TimeToMaxVelocity`, irrelevant as start = max = 1024), Stargaze `ConeAngle`/`EffectTime`/`PlaneHeight`, Draco `StartRadius`/`EndRadius`/`OuterMult`, Scourge `MaxGrappleDist` (no xref in `object.lto`).
+- Keys the code does not read: Galaxion `VacuumMaxDist` (code reads `MaxVacuumDist`, default 1000 at `0x131b50`), Windblade `TimeToMaxSpeed` (code reads `TimeToMaxVelocity`, irrelevant as start = max = 1024), Stargaze `MinDamage`/`ConeAngle`/`EffectTime`/`PlaneHeight` (code reads `DamageDist`, `MaxToDamaged`), Draco `StartRadius`/`EndRadius`/`OuterMult`, Scourge `MaxGrappleDist` (no xref in `object.lto`).
 - Single player uses `AmmoPerShot` 50 and `MinDamage`/`MaxDamage` 300-500 for SpiritLance; `0xff8b0` picks the DM key when `shell+0x1d0` (multiplayer).
 - Melee damage is ×2 with shoulderplates (`[Weapons] ShoulderplateMultiplier`, not traced).
 
@@ -91,6 +91,25 @@ Class table `0x131b58` (name, damage factor, pull factor): CLeveleffectBatwing 1
 
 The vortex is a cylinder standing on the hit surface along its normal. On a floor the axis is vertical and catches only players within ~192 + w horizontally. On a wall (a ray that passes over or through the target and reaches a wall, a step riser or a ledge) the axis is horizontal, points back along the wall normal and reaches up to 1000: a shooter in front of that wall within 1000 units and ~200 of the axis is caught and takes 70–140 per 0.1 s. Open: exact pull magnitudes; `0x5ff50` element/artifact multipliers on self-damage.
 
+## Stargaze
+
+All candidate (static, 2026-12-11), except the confirmation, observed in runs the same day ([report](../implementation/reports/m4_m5_brain.md#stargaze-2026-12-11)): without a client's 0x6e no Stargaze shot did damage; with it, hits are mostly kills. `0x5cf40(player, FireInfo)` from `0x5fe90`; object `stargazeProjectile_t` (ClassDef `0x132cb0`, vtable `0x11aab4`, `Update` slot 5 `0x5d970`, every 0.05 s). No moving or growing geometry on the server: a target selection, then a one-shot hit per target.
+
+| Step | What happens | Evidence |
+|---|---|---|
+| Create | FireInfo (0x40 bytes) → +0x54: origin = `0x31` origin, forward +0x70 = `0x31` dir; +0xac = shooter; life timer +0x94 = 10 s; delay timer +0x1f8 = 1.0 s | `0x5cf40` |
+| Select `0x5d080` | `FindObjectsTouchingSphere(origin, DamageDist)` (`SDE+0xac`); keeps an object if centre (`GetObjectPos`) distance ≤ DamageDist, user flags2 lack `0x4000000`, unit(dir to centre)·forward ≥ cos 45° (`fcos` of π/4 at `0x11ab28`; full 3-D, pitch counts), not the shooter (+0xac), and no wall between origin and centre (`0x53b20`); keeps the nearest `MaxToDamaged` (5) | `0x5d0d9`..`0x5d2ed` |
+| Shot pass (`final = 0`) | fills slots +0xb8 with living players / `CBaseAI` / `CBossCharacter` / `CBaseSpawner` (class tests `0xee7d0`, `0x6b440`; alive = `vt+0x60 IsDead` false); other objects ignored | `0x5d150`..`0x5d219`, `0x5d4a2`.. |
+| Re-aim at +1.0 s | origin := shooter `player+0x104`, rotation := `player+0x110` (view angles from `0x11`), forward via `GetRotationVectors`; `0x5d080(1)`: a living player stays only if it was a shot-pass slot **and** passes the test again; free slots filled with nearest other objects (dead players, crates…) | `0x5d99e`..`0x5da21` |
+| Mark | each kept target: user flags2 `\|= 0x4000000` (`SDE+0x1ac`); instant SFX 0x40/4 (origin, forward, count, HOBJECTs) | `0x5d8ce`..`0x5d8f0` |
+| Confirm | damage waits while the target's `0x4000000` is set. Only `MID_UFLAG2_WP_TRIGGER` 0x6e (`0xfea86`, any client, no check) clears it. cshell sends it per target when its star effect finishes its flight (`0x91da0` → `0x92c90` ctor, `0x92fda`) | `0x5dbc4`..`0x5dbd2`, `0xfeaab` |
+| Damage | next update after the clear, once per slot: `MaxDamage` (data +0xec = 800) × (1 − d/DamageDist)² × slot factor (1.0), d = distance at the re-aim; `0x5ff50` with attacker = shooter, type 2, flags 0x20; then the slot is emptied. Players also get `MID_PLAYER_ADD_VELOCITY` 0x20 (0, 1000·(1 − d/D), 0) | `0x5dbfe`..`0x5dd5a`, `0xeef50` |
+| End | removed at 10 s or when every slot is empty | `0x5dd99`..`0x5de1d` |
+
+`MinDamage` is not used: 800 at 0, 450 at 500, 338 at 700, 200 at 1000, 50 at 1500. No PlaneHeight band, no minimum range, no self-damage, ≤ 5 targets.
+
+Ways a directly aimed shot misses: (1) the bot's `0x11` view (player +0x110) 1.0 s after the shot must still put the target inside 45° of the view forward from the eye +0x104, with no wall: a bot that turns away or loses sight drops it; (2) nothing is dealt until a real client's cshell sends `0x6e` for that target; bot clients run no cshell, so damage depends on a human client receiving the SFX; (3) a target whose `0x4000000` is never cleared (no client confirmed) stays excluded from every later Stargaze: no other code clears that bit, respawn included. Open: the client flight time before `0x6e` (`0x92210` states); whether the instant SFX reaches clients that cannot see its origin.
+
 ## Held weapons (Draco, Twister)
 
 | | Draco | Twister |
@@ -132,6 +151,6 @@ Object of 0x14 bytes, vtable `0x11efa8`: `vt+0 0x102500 Add(id, n)` (sends `0x35
 - Pickup `0xf3440(player, id, n, notify)`: weapons need id 2 or artifact 0x27 (`player+0x260` bit 26, `0xf25f0`) and data+8 == `player+0x264` or data+0xc; adds the weapon then `BaseAmmoCount` of its ammo; sends `0x62` byte id when `notify`. Ammo needs artifact 0x27; cap = 100 + 100 per artifact 0x27..0x2c owned.
 - Starting weapons per character (`0xffda0` registers): 0 Thornblade+Stargaze, 1 BeastClaws+SpiritLance, 2 Twister+Galaxion, 3 Punisher+Draco; all in multiplayer.
 
-Open: Zero bounce count; Stargaze cone angle and duration defaults; Scourge grapple behaviour; Draco at 0 ammo; ammo pickup sizes; damage roll distribution; `b0` byte.
+Open: Zero bounce count; Stargaze client flight time; Scourge grapple behaviour; Draco at 0 ammo; ammo pickup sizes; damage roll distribution; `b0` byte.
 
 Addresses and their status: [symbols.md](symbols.md).
