@@ -1,5 +1,6 @@
 // kpcbot.dll: injected suspended into psycho.exe, client.exe or Dedicated.exe (loader contract).
 #include "dll/kpcbot.h"
+#include "dll/nav.h"
 
 #include <string.h>
 #include <wchar.h>
@@ -57,8 +58,11 @@ BOOL WINAPI kp_write_file(HANDLE h, LPCVOID buf, DWORD n, LPDWORD written, LPOVE
 		for (DWORD i = 0; i < n; i++) {
 			if (p[i] == '\n' || len == sizeof line - 1) {
 				line[len] = 0;
-				if (len)
+				if (len) {
 					kp_log("console: %s", line);
+					if (const char *w = strstr(line, "Loaded world: "))
+						kp_nav_world_loaded(w + 14);
+				}
 				len = 0;
 			} else if (p[i] != '\r') {
 				line[len++] = p[i];

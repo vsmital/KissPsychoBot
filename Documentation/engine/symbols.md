@@ -221,3 +221,131 @@ From [players.md](players.md).
 | message reader (`HMESSAGEREAD`) | `server.dll` | vtable: `+4` byte, `+8` word, `+0xc` dword, `+0x10` float, `+0x20` vector, `+0x28` compressed position; `+8` packet: `+0x3a` end, `+0x3c` position, `+0x58` buffer (strings, `0x1da4f`) | Our reader read by the game's handlers (0x17, 0x10, 0x11, 0x15, 0x2d, 0x31) | confirmed (run 2026-12-10) |
 | `CPlayerObj` fields | `object.lto` | `+0x08` HOBJECT, `+0xfc` yaw, `+0x198` state (1 alive, 3 dying, 2 dead), `+0x1b0` move code, `+0x1cc` health (float), `+0x250` frags | Logged across deaths, respawns and frags | confirmed (run 2026-12-10) |
 | ServerDE function pointers | `server.dll` | `+0x134` IsCommandOn(HCLIENT, cmd) → byte; `+0x1d0` GetObjectPos(HOBJECT, DVector *) | Wrapped / called by bots | confirmed (run 2026-12-10) |
+
+## World files and BSP (server.dll)
+
+From [world.md](world.md). The `.DAT` v127 layout is also confirmed by our reader (`src/nav/kpcworld.cpp`) on PM01..PM10.
+
+| Name | Module | RVA | Evidence | Status |
+|---|---|---|---|---|
+| `CServerMgr::LoadWorld(stream)` | `server.dll` | `0x2a3d0` | String `CServerMgr::LoadWorld`; calls `0x6e61`, stores world at `this+0x19c`, registers `bsp+0x68` texture names | candidate |
+| `LoadWorldFile(ctx)` | `server.dll` | `0x6e61` | Version check `0x7f`/`0x39`; `new(0xd0)`; reads main BSP, model count, models twice, bounds; "World load: %d ticks" | candidate |
+| `ReadWorldBsp(ctx, world, main, out, ...)` | `server.dll` | `0x7251` | `new(0x168)`; read sequence above; v127 extra u16 at `0x7aef` | candidate |
+| `PolyCollide(poly)` | `server.dll` | `0x247b` | `test [surf+0x4c],1`; loops `poly+0x44` vertices from `poly+0x48` | candidate |
+| physics move against the world (PBlocks) | `server.dll` | `0x341e` | "World %s doesn't have PBlocks!"; grid `bsp+0x150..0x164` | candidate |
+| `ServerDE::GetNextPoly(HPOLY *)` | `server.dll` | `0x270f3` | String; walks `world+8`/`+0xa4` | candidate |
+| `CommonLT::GetPolyTextureFlags` | `server.dll` | body `0x24535`..`0x24593` (entry not pinned) | `0x24596(hpoly)` -> `[+0x14]` -> `u16 [surf+0x50]` | candidate |
+| `SPhysicsLT::SetClipFlags` / `SetClipToFlags` | `server.dll` | `0x24296` / `0x24306` | write `u16 obj+0xa8` / `obj+0xaa` | candidate |
+| world file version | `server.dll` | `0x4d9c0` | Written by `LoadWorldFile` first read; tested `== 0x7f` | candidate |
+| world | `server.dll` | `mgr+0x19c` | `GetNextPoly`, `LoadWorld` | candidate |
+| BSP, polygon, surface, node offsets | `server.dll` | see Runtime layout | `ReadWorldBsp` stores, `PolyCollide`, `GetPolyTextureFlags` | candidate |
+| object ClipToFlags | `server.dll` | `obj+0xaa` (u16), default `0x4003` | `0x1d60d`, `0x18881` | candidate |
+
+## Player movement (cshell.dll, object.lto)
+
+From [movement.md](movement.md).
+
+| Name | Module | RVA | Evidence | Status |
+|---|---|---|---|---|
+| `g_vPlayerDimsMin` (-20,-46,-20) | object.lto | `0x168660` | init `0xee750` |
+| `g_vPlayerDimsStand` (20,46,20) | object.lto | `0x168650` | init `0xee780` |
+| `g_vPlayerDimsCrouch` (20,14,20) | object.lto | `0x168640` | init `0xee7b0` |
+| `CPlayerObj::GetHeadOffset(DVector *)` | object.lto | `0xf5440` | max.y − 12 / − 6 by +0x2a4 |
+| speed globals Avatar jump/run/walk, swim, accel, mult, jmult, Elder jump/run/walk | object.lto | `0x1488f8`, `0x1488fc`, `0x148900`, `0x148904`, `0x148908`, `0x14890c`, `0x148910`, `0x148918`, `0x14891c`, `0x148920` | read by `0xee960`, `0xf22e0`; written by `0xf58c0` |
+| `LoadPlayerSpeeds()` | object.lto | `0xf58c0` | `[Player]` keys of EXTERNAL_DATA |
+| `CPlayerObj::UpdateSpeeds(items)` | object.lto | `0xf22e0` | picks Elder/Avatar, sets +0x130 \|= 0x10 |
+| `CPlayerObj::WriteSpeeds(msg)` | object.lto | `0xf0030` | 7 floats +0xa0..+0xb8 + friction |
+| `CPlayerObj::SendPhysicsUpdate()` | object.lto | `0xf0410` | `MID_PHYSICS_UPDATE` 0x26, word flags = +0x130 |
+| `g_pPhysicsLT` (client) | cshell.dll | `0x1c8de4` | GetVelocity/SetVelocity/MoveObject calls in the move code |
+| `g_vDims{Min,Stand,Crouch}` (client) | cshell.dll | `0x1c5d88`, `0x1c5d78`, `0x1c5d68` | inits `0xba5d0`, `0xba600`, `0xba630` |
+| `CMoveMgr::Update` | cshell.dll | `0xbcf40` | frame order above |
+| `CMoveMgr::UpdateControlFlags` | cshell.dll | `0xbaa80` | command → MM+0x44 bits |
+| `CMoveMgr::UpdateCrouch` | cshell.dll | `0xbe590` | |
+| `CMoveMgr::UpdateMotion` | cshell.dll | `0xbc560` | Get/SetVelocity around the step |
+| `CMoveMgr::GetWishVelocity` | cshell.dll | `0xbafd0` | wish dir, MM+0x88 |
+| `CMoveMgr::ApplyFriction(vel, 0.5)` | cshell.dll | `0xbbb00` | |
+| `CMoveMgr::Accelerate(dir, wish, vel, a)` | cshell.dll | `0xbbbd0` | |
+| `CMoveMgr::MoveNormal` / `MoveLiquid` / `MoveLadder` | cshell.dll | `0xbc3c0` / `0xbc2c0` / `0xbc230` | |
+| `CMoveMgr::UpdateStop` | cshell.dll | `0xbcde0` | |
+| `CMoveMgr::MoveLocalSolidObject` | cshell.dll | `0xbca10` | `PHY+0x5c`, `PHY+0x40` |
+| `CMoveMgr::UpdateOnGround` | cshell.dll | `0xbad10` | `PHY+0x44`, normal.y ≥ 0.76 |
+| `CMoveMgr::SendPosition` | cshell.dll | `0xbcb80` | `MID_PLAYER_POSITION` writer |
+| `GetObjectFlagBits(hObj)` | cshell.dll | `0xdab60` | 0x2000→1, 0x200000→2, client flag 1→4 |
+| `CMoveMgr::OnPhysicsUpdate(msg)` | cshell.dll | `0xbd870` | reads flags 1/4/8/0x10/0x40/0x80 |
+| `CMoveMgr::CreateObject(model, skin)` | cshell.dll | `0xbd230` | OT_MODEL, flags `0xe208a` (\|4 in MP) |
+| `CMoveMgr::UpdateContainers` | cshell.dll | `0xbb950` | |
+| PhysicsLT (KPC) slots | both | vt+0x10 GetVelocity, +0x14 SetVelocity, +0x2c SetObjectDims(h,min,max,flags), +0x40 MoveObject(h,pos,teleport), +0x44 GetStandingOn, +0x4c GetGlobalForce, +0x50 SetGlobalForce, +0x5c UpdateMovement | call sites above |
+
+## Weapons and inventory (object.lto)
+
+From [weapons.md](weapons.md); all candidate.
+
+| Name | RVA | Prototype / note |
+|---|---|---|
+| `LoadWeaponData` | `0xdd530` | reads `[Weapon] Min/MaxDamage, MeleeRange, AmmoPerShot, BaseAmmoCount` into the blocks |
+| `IniGetFloat` | `0xdafd0` | `__thiscall(ini 0x15bce0, section, key, float* out)`, writes only if found |
+| `CWeapon::Fire` (base) | `0x5fcc0` | refire + ammo check, aim at target (aflags 0x80) |
+| `CWeapon::IsOutOfAmmo` | `0x5fe50` | returns 1 when ammo < AmmoPerShot |
+| `CWeapon::UseAmmo(n)` | `0x60130` | inventory `vt+4(ammoType, n)` |
+| `CWeapon::GetAmmo` | `0x60170` | `Count(data+4)` |
+| `CWeapon::FireProjectile(player, info, flag)` | `0x5fe90` | switch on id: 9 `0x625c0`, 10 `0x60e90`, 12 `0x57020`, 14 `0x5cf40` |
+| `CWeapon::SendSelect` | `0x60190` | server → client `0x2c` |
+| Weapon vtables | Fists `0x11a984`, Claws `0x11a8c0`, Punisher `0x11aa4c`, Thorn `0x11ab30`, Twister `0x11ab48`, Scourge `0x11aa64`, Magma `0x11aa30`, Zero `0x11ac04`, Windblade `0x11ab7c`, Draco `0x11a8e0`, Galaxion `0x11a99c`, Lance `0x11aa7c`, Stargaze `0x11aa9c` | slots `+4` Deselect, `+8` Select, `+0xc` Fire, `+0x10` StopAttack, `+0x14` Update |
+| `CInventory::Find(id)` | `0xdd170` | node or 0 |
+| `CInventory::Count(id)` | `0xdd190` | node+8 or 0 |
+| Inventory list (confirmed, run 2026-12-10) | `player+0x54` → `+4` head; node `+4` id, `+8` count, `+0xc` next | bots log `2:1 5:1` (Fists, Thornblade) at spawn |
+| `CInventory::Add`, `Remove` | `0x102500`, `0x102580` | vtable `0x11efa8` slots 0, 1 |
+| `CPlayerObj::GiveItem(id, n, notify)` | `0xf3440` | pickup rules above |
+| `CPlayerObj::HasArtifact(id)` | `0xf25f0` | ids 0x27..0x2c → `+0x260` bits 26..31 |
+| `RegisterCharacterWeapons` | `0xffda0` | by character global `0x15b4ec`, all when multiplayer |
+| `ApplyDeathmatchWeaponData` | `0xff8b0` | SpiritLance `DeathmatchAmmoPerShot`, respawn times |
+| Item table | `0x141e40` | 0x20 per id: name, model, skin, sound |
+| Free-ammo flag | `0x156784` | byte; bypasses ammo checks |
+| OnMessage `0x2c`/`0x2d`/`0x32`/`0x31` cases | `0xfe526`/`0xfe582`/`0xfe5d6`/`0xfe60e` | jump table `0xfef0c`, index `0xfef80` |
+
+## Pickup items (object.lto)
+
+From [items.md](items.md); all candidate.
+
+| Name | Module | RVA | Evidence |
+|---|---|---|---|
+| item record table | object.lto | `0x141e38` | 0x20-byte records, names "Health", "Gauntlets", ids 0..0x2e |
+| `pickupItem_t` ClassDef / vtable | object.lto | `0x13e5d8` / `0x11df8c` | name ptr, size 0xe8; ctor `0xcb740` |
+| `pickupItem_t::PreCreate` | object.lto | `0xcb850` | `MiscFlags`, `Respawn Time` props |
+| `pickupItem_t::InitialUpdate` | object.lto | `0xcba40` | reads `0x13e5c0..d0` by id |
+| `pickupItem_t::Update` | object.lto | `0xcbf10` | respawn countdown `+0x7c` |
+| `pickupItem_t::TouchNotify` | object.lto | `0xcc120` | vt+0x1c, base dispatch case 3 `0xd39f0` |
+| `pickupItem_t::Give(player)` | object.lto | `0xcc180` | instant table `0x13e818` / vt+0x70 |
+| `pickupItem_t::Hide(final)` / `Show` | object.lto | `0xcc570` / `0xcc080` | flag masks `0xfffefffe` / `0x10001` |
+| pickup registry | object.lto | `0x15b090` | `0xcb630` max 1000, add `0xcb660` |
+| global respawn floats | object.lto | `0x13e5c0`..`0x13e5d0` | Weapon, Ammo, Armor, Items, Artifacts; set by `0xff8b0` |
+| `MiscFlags` filter | object.lto | `0xf9000` | bits 8/0x10 SP/MP, 1/2/4 skill |
+| skill | object.lto | `0x15b678` | console `"Skill = %i"` `0xfb710` |
+| `CPlayerObj::GiveHealth(n)` | object.lto | `0xf43c0` | `+0x1cc` vs `+0x1c8` |
+| `CPlayerObj::SetArmor(id)` / `HasArmor(id)` | object.lto | `0xf2510` / `0xf25f0` | bits 26..31 of `+0x260` |
+| `CPlayerObj::IsDead` | object.lto | `0xf5d30` | vt+0x60; state 2/3 |
+| `grapple_t` ClassDef | object.lto | `0x141bf8` | size 0x80; `InitialUpdate` `0xdc020` user flags2 `0x90000000` |
+| client Scourge grapple trace | cshell.dll | `0x8d2e0` | `MaxGrappleDist`, test `0x10000000`, sends 0x6c/0x6d |
+
+## Game settings and teams (object.lto, Dedicated.exe)
+
+From [teams.md](teams.md); all candidate.
+
+| Module | RVA | Name | Evidence |
+|---|---|---|---|
+| Dedicated.exe | `0x417248` | game-info block (0x1914 bytes) | stores after each `0x3f40("<var>")` in `0x3740` |
+| Dedicated.exe | `0x34e0` | build `start*` flag word → `0x417284` | `or` per string |
+| object.lto | `0xfdd10` | shell game-info init/copy → `shell+0x1d0` | `SDE+4`, `rep movsd 0x645`, `"gametype_name %s"` |
+| object.lto | `0x13fed4` | `char *[5]` game-type names | pointers to SinglePlayer..DeathTag |
+| object.lto | `0x13fee8` | `char *[]` team names | Earth, Wind, Fire, Water |
+| object.lto | `0xf9eb0` / `0xf9f00` / `0xfa040` / `0xfa430` | console `Teamplay` / `GameType` / `FriendlyKillPenalty` / `PlayerTeam` | format strings `0x14a85c`, `0x14a880`, `0x14a964`, `0x14ab00` |
+| object.lto | `0xfc380` | `int __stdcall KillValue(killer, victim, bool*, bool*)` (thiscall on `0x16da78`, `ret 0x10`) | listing above |
+| object.lto | `0xfc2e0` | `int __stdcall ConquerValue(killer, victim)` (`ret 8`) | max/min over `g_PlayerList` `+0x250` |
+| object.lto | `0xfc430` | `FragLimitCheck(killer)` thiscall on `0x16da78` | `shell+0x1f0 == 0`, `+0x1d4` |
+| object.lto | `0xfc470` | `TeamFragLimitCheck()` thiscall on `0x16da78` | 8 team sums |
+| object.lto | `0xfc520` | `CheckGameEnd()` thiscall on `0x16da78` | called from `Update` `0xffbb8` |
+| object.lto | `0x16da78` | game-end state | fields above |
+| object.lto | `0xf08a0`, `0xf0a20` | PlayerStart collectors (`== gametype`, `!= arg`) | `SDE+0xa8("PlayerStart")`, `+0x1d4` compare |
+| object.lto | `0x14a2a0` | `PlayerStart` ClassDef (props `0x1686d4`, 4 props) | name `0x1489d0` |
+| object.lto | `CPlayerObj+0x24c` | team (dword) | uses above |
+| object.lto | `CPlayerObj+0x254` | single-player score (`AddToScore`, `MID_HUD_SCORE` 0x60 in `0xf54b0`) | not used in DM |

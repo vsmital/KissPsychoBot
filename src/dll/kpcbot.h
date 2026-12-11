@@ -25,12 +25,13 @@ int kp_object_build(HMODULE module);
 FARPROC kp_wrap_export(HMODULE module, const char *name, FARPROC original);
 void kp_shell_status(char *out, size_t n);
 void *kp_server_de();
+void *kp_shell(); // the game's server shell object, null outside a game
 // Calls the game's OnMessage(client, id, reader) on the current shell.
 void kp_shell_message(void *client, uint8_t id, void *reader);
 
 // bots.cpp: bots as engine clients without a connection (server.dll, main thread only).
 void kp_bots_attach(HMODULE server_dll);
-bool kp_bot_add(const char *name, char *msg, size_t n);
+bool kp_bot_add(const char *name, unsigned skill, char *msg, size_t n); // skill 0: the settings default
 int kp_bot_kick_all();
 void kp_bots_update(float dt);
 void kp_bots_on_enter(void *client, void *player);

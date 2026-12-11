@@ -2,7 +2,14 @@
 // CreateClient builds the record, so the game's OnAddClient / OnClientEnterWorld make the player.
 // Dedicated.exe (server.dll) only for now; runs on the main thread (console command, shell Update).
 #include "dll/kpcbot.h"
+#include "dll/brain.h"
+#include "dll/nav.h"
 
+#include <algorithm>
+#include <unordered_set>
+#include <vector>
+
+#include <limits.h>
 #include <math.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -26,12 +33,14 @@ constexpr uint8_t kMultiplayerInit = 0x17;
 // Client messages (Documentation/engine/players.md; formats as recorded from a real client 2026-12-10).
 constexpr uint8_t kPlayerPosition = 0x10, kPlayerUpdate = 0x11, kPlayerReady = 0x15, kWeaponSelectReady = 0x2d, kWeaponAttack = 0x31;
 // CPlayerObj fields
+constexpr int kMaxHealth = 0x1c8;
 constexpr int kObjHandle = 0x08, kMoveCode = 0x1b0, kPlayerState = 0x198, kYaw = 0xfc, kHealth = 0x1cc, kFrags = 0x250;
 constexpr uint32_t kAlive = 1;
 // ServerDE function pointers (cdecl)
 constexpr int kGetObjectPos = 0x1d0, kIsCommandOn = 0x134;
 constexpr int kCommandFire = 31;
-constexpr float kGravity = -1200.0f, kRunSpeed = 280.0f, kTurnRate = 1.2f, kSendInterval = 1.0f / 30;
+constexpr float kTurnRate = 1.2f, kSendInterval = 1.0f / 30;
+constexpr float kMinGroundNormal = 0.76f; // steeper ground slides (movement.md)
 
 // Game client data as a real client sends it (272 bytes, recorded 2026-12-10): name at +4, title at +0x83.
 constexpr size_t kDataLen = 272;
@@ -54,6 +63,32 @@ struct Bot {
 	char data[kDataLen];
 	char name[32];
 	bool init_sent;
+	// Navigation (route over the world's graph).
+	bool jump_wanted, teleport_flag;
+	std::vector<uint32_t> path;
+	std::vector<uint32_t> avoid; // nodes the bot failed to reach since its last node reached
+	// Brain (M4).
+	unsigned skill;
+	float view_yaw, view_pitch, move_yaw;
+	float sense_timer, noise_timer, noise_yaw, noise_pitch, strafe_timer, strafe, chase_time;
+	void *enemy;          // the game player being fought, or null
+	Vec enemy_pos, enemy_vel, last_seen;
+	float enemy_seen;     // seconds the enemy has been continuously visible
+	bool enemy_visible;
+	uint8_t weapon;       // weapon id in hand (0: choose one)
+	float weapon_timer;
+	std::vector<double> item_free_at; // per world object: when this bot expects the item back
+	int item_goal;                    // world object index being fetched, -1 none
+	Vec correction;                   // last server correction (got - want), for stuck reports
+	bool route_drop;                  // following a graph drop or jump link: leaving the ledge is intended
+	float pursue_timer;               // until the next pursuit replan
+	std::vector<uint32_t> recent;     // the last nodes reached: reaching one again is not progress
+	std::unordered_set<uint32_t> blocked; // graph edges this bot failed on, skipped until blocked_until
+	double blocked_until;
+	uint32_t goal;        // route goal node (UINT32_MAX: none)
+	size_t next;
+	float progress_timer, best_dist, stuck_time, idle_time;
+	uint32_t goals, replans, stucks;
 };
 
 HMODULE g_engine;
@@ -90,7 +125,7 @@ void kp_bots_attach(HMODULE server_dll)
 	kp_log("bots: server.dll known");
 }
 
-bool kp_bot_add(const char *name, char *msg, size_t n)
+bool kp_bot_add(const char *name, unsigned skill, char *msg, size_t n)
 {
 	void *srv = server();
 	if (!srv) {
@@ -107,7 +142,11 @@ bool kp_bot_add(const char *name, char *msg, size_t n)
 		_snprintf_s(msg, n, _TRUNCATE, "bot slots full");
 		return false;
 	}
-	memset(b, 0, sizeof *b);
+	*b = Bot{};
+	b->weapon = 5; // Thornblade, the starting weapon (MID_WEAPON_SELECTREADY 5 after entering)
+	b->goal = UINT32_MAX;
+	b->item_goal = -1;
+	b->skill = skill;
 	strncpy_s(b->name, name, _TRUNCATE);
 	strncpy_s(b->data + 4, 0x7f, name, _TRUNCATE);
 	strcpy_s(b->data + 0x83, 0x7f, "No Title");
@@ -163,7 +202,7 @@ void send_update(Bot &b)
 	KpMessage m;
 	kp_msg_begin(&m);
 	kp_msg_put(&m, static_cast<uint16_t>(1)); // flags: view angles and position follow
-	kp_msg_put(&m, 0.0f);                     // pitch
+	kp_msg_put(&m, 0.0f);                     // pitch: sign not mapped yet (view only; shots carry a direction)
 	kp_msg_put(&m, b.yaw);
 	kp_msg_put(&m, b.pos);
 	kp_msg_deliver(b.client, kPlayerUpdate, &m);
@@ -233,14 +272,14 @@ void *nearest_player(const Bot &b)
 
 // MID_WEAPON_ATTACK as the client's weapon sends it (cshell.dll 0x96fd0): byte 0xff, origin, direction,
 // flags 0. One message per shot; the server drops shots inside the weapon's refire time.
-void fire(Bot &b, Vec origin, Vec dir)
+void fire(Bot &b, Vec origin, Vec dir, uint8_t aflags = 0)
 {
 	KpMessage m;
 	kp_msg_begin(&m);
 	kp_msg_put(&m, static_cast<uint8_t>(0xff));
 	kp_msg_put(&m, origin);
 	kp_msg_put(&m, dir);
-	kp_msg_put(&m, static_cast<uint8_t>(0));
+	kp_msg_put(&m, aflags);
 	kp_msg_deliver(b.client, kWeaponAttack, &m);
 }
 
@@ -288,6 +327,706 @@ void test_spot(Bot &b, uint8_t code)
 	       b.pos.z);
 }
 
+// Client-side physics as the game client runs it (movement.md): ground acceleration 10, air 2.5,
+// gravity, slide along walls, step up to kStepHeight, stick to ground down steps. Collision is the
+// world's main BSP (nav.h); the server then moves the object through the engine's own collision.
+using OpenBlood2::CollisionHit;
+using OpenBlood2::CollisionQuery;
+
+DVector dv(Vec v) { return {v.x, v.y, v.z}; }
+
+bool sweep(const KpNav &nav, Vec from, Vec to, CollisionHit &hit)
+{
+	const DVector half = {kBodyHalfX, kBodyHalfY, kBodyHalfX};
+	return nav.collision.sweep(dv(from), dv(to), half, hit, 0.01, OpenBlood2::StartOverlap::Leave) ==
+	       CollisionQuery::Hit;
+}
+
+// Slide move: up to 3 planes. Returns the end position; `ground` set when a walkable floor was hit.
+Vec slide(const KpNav &nav, Vec pos, Vec delta, bool &ground)
+{
+	for (int i = 0; i < 3; ++i) {
+		float len = sqrtf(delta.x * delta.x + delta.y * delta.y + delta.z * delta.z);
+		if (len < 0.001f)
+			break;
+		Vec to = {pos.x + delta.x, pos.y + delta.y, pos.z + delta.z};
+		CollisionHit hit;
+		if (!sweep(nav, pos, to, hit))
+			return to;
+		float f = static_cast<float>(hit.fraction) - 0.05f / len;
+		if (f > 0)
+			pos = {pos.x + delta.x * f, pos.y + delta.y * f, pos.z + delta.z * f};
+		float rest = 1 - (f > 0 ? f : 0);
+		Vec n = {hit.normal.x, hit.normal.y, hit.normal.z};
+		if (n.y >= kMinGroundNormal)
+			ground = true;
+		Vec r = {delta.x * rest, delta.y * rest, delta.z * rest};
+		float d = r.x * n.x + r.y * n.y + r.z * n.z;
+		delta = {r.x - n.x * d, r.y - n.y * d, r.z - n.z * d};
+	}
+	return pos;
+}
+
+// Whether a standing body at `at` has floor within a survivable fall below it (fall damage starts at 510).
+bool floor_below(const KpNav &nav, Vec at)
+{
+	CollisionHit hit;
+	return sweep(nav, {at.x, at.y + 4, at.z}, {at.x, at.y - 500, at.z}, hit);
+}
+
+Vec physics(Bot &b, const KpNav *nav, Vec wish, float t)
+{
+	float k = (b.on_ground ? 10.0f : 2.5f) * t;
+	if (k > 1)
+		k = 1;
+	b.vel.x += (wish.x - b.vel.x) * k;
+	b.vel.z += (wish.z - b.vel.z) * k;
+	if (b.on_ground && b.jump_wanted) {
+		// A jump off the route must land on floor: the point 0.6 s ahead at the current speed.
+		Vec land = {b.pos.x + b.vel.x * .6f, b.pos.y, b.pos.z + b.vel.z * .6f};
+		if (b.route_drop || !nav || floor_below(*nav, land)) {
+			b.vel.y = kJumpSpeed;
+			b.on_ground = false;
+		}
+	}
+	b.jump_wanted = false;
+	if (!nav) {
+		b.vel.y -= kGravity * t;
+		if (b.vel.y < -2000)
+			b.vel.y = -2000;
+		return {b.pos.x + b.vel.x * t, b.pos.y + b.vel.y * t, b.pos.z + b.vel.z * t};
+	}
+	Vec pos = b.pos;
+	Vec flat = {b.vel.x * t, 0, b.vel.z * t};
+	bool ground = false;
+	if (b.on_ground) {
+		// Walk: plain slide, or up a step, across and down; keep the one that goes farther.
+		bool g1 = false, g2 = false;
+		Vec a = slide(*nav, pos, flat, g1);
+		Vec up = slide(*nav, pos, {0, kStepHeight, 0}, g2);
+		Vec across = slide(*nav, up, flat, g2);
+		g2 = false;
+		Vec down = slide(*nav, across, {0, -(up.y - pos.y) - 1, 0}, g2);
+		float da = (a.x - pos.x) * (a.x - pos.x) + (a.z - pos.z) * (a.z - pos.z);
+		float dd = (down.x - pos.x) * (down.x - pos.x) + (down.z - pos.z) * (down.z - pos.z);
+		pos = g2 && dd > da + 1 ? down : a;
+		// Never walk off into a pit or a fall that hurts, unless the route's drop link leads there.
+		// (Only when the probe finds the floor under the bot itself: elsewhere it is not trusted.)
+		if (!b.route_drop && !floor_below(*nav, pos) && floor_below(*nav, b.pos)) {
+			pos = b.pos;
+			b.vel.x = b.vel.z = 0;
+		}
+		// Stay on the ground down steps and slopes; else start falling.
+		Vec stick = slide(*nav, pos, {0, -kStepHeight, 0}, ground);
+		if (ground) {
+			pos = stick;
+			b.vel.y = 0;
+		} else {
+			b.on_ground = false;
+		}
+	} else {
+		b.vel.y -= kGravity * t;
+		if (b.vel.y < -2000)
+			b.vel.y = -2000;
+		pos = slide(*nav, pos, {flat.x, b.vel.y * t, flat.z}, ground);
+		if (ground && b.vel.y <= 0) {
+			b.on_ground = true;
+			b.vel.y = 0;
+		} else if (ground) {
+			b.vel.y = 0; // head hit a slope above
+		}
+	}
+	return pos;
+}
+
+// Roaming over the graph (M3): a random goal in the bot's component, A* route, steer at the next
+// node, jump on jump edges, replan when progress stops.
+uint32_t start_node(const KpNav &nav, Vec pos, const std::vector<uint32_t> &avoid)
+{
+	std::vector<uint32_t> near_nodes;
+	nav.graph.near(dv(pos), near_nodes);
+	for (uint32_t n : near_nodes) {
+		if (std::find(avoid.begin(), avoid.end(), n) != avoid.end())
+			continue;
+		CollisionHit hit;
+		auto p = nav.graph.nodes()[n].position;
+		if (!sweep(nav, pos, {p.x, p.y, p.z}, hit))
+			return n;
+	}
+	return near_nodes.empty() ? UINT32_MAX : near_nodes[0];
+}
+
+double g_time; // seconds since the DLL started updating bots
+
+const std::unordered_set<uint32_t> *blocked_edges(Bot &b)
+{
+	if (b.blocked_until < g_time)
+		b.blocked.clear();
+	return b.blocked.empty() ? nullptr : &b.blocked;
+}
+
+bool plan(Bot &b, const KpNav &nav, uint32_t goal = UINT32_MAX)
+{
+	b.path.clear();
+	b.next = 0;
+	uint32_t from = start_node(nav, b.pos, b.avoid);
+	if (from == UINT32_MAX)
+		return false;
+	const auto &nodes = nav.graph.nodes();
+	uint32_t comp = nodes[from].component;
+	if (goal != UINT32_MAX) {
+		if (goal == from || nodes[goal].component != comp || !nav.graph.route(from, goal, b.path, blocked_edges(b)))
+			return false;
+		b.next = 1;
+		b.best_dist = 1e9f;
+		b.progress_timer = 0;
+		return true;
+	}
+	for (int attempt = 0; attempt < 32; ++attempt) {
+		uint32_t to = static_cast<uint32_t>(rand() % nodes.size());
+		if (nodes[to].component != comp || to == from)
+			continue;
+		auto d = nodes[to].position;
+		if (fabsf(d.x - b.pos.x) + fabsf(d.z - b.pos.z) < 300)
+			continue;
+		if (nav.graph.route(from, to, b.path, blocked_edges(b))) {
+			b.next = 1;
+			b.best_dist = 1e9f;
+			b.progress_timer = 0;
+			return true;
+		}
+	}
+	return false;
+}
+
+int inv_count(void *player, uint32_t id);
+
+// ---- Items (M4 D5, Documentation/engine/items.md) ----
+// Items come from the world file's objects; a bot remembers when it took one and expects it back after the
+// multiplayer respawn time (weapons 10 s, ammo and armour 15 s, others the map's default 10 s).
+constexpr int kArmorBits = 0x260; // bits 26..31: gauntlets, boots, belt, breastplate, shoulderplates, mask
+constexpr uint32_t kGauntlets = 1u << 26;
+
+struct ItemKind {
+	const char *cls;
+	uint8_t kind; // 0 health, 1 armour, 2 weapon, 3 ammo, 4 powerup
+	uint8_t id;   // armour bit, weapon id or ammo id
+	float respawn;
+};
+const ItemKind *item_kind(const std::string &cls)
+{
+	static const ItemKind kinds[] = {
+	    {"healthItem_t", 0, 0, 10},        {"bloodRoseItem_t", 0, 1, 10},
+	    {"gauntletsArmorItem_t", 1, 26, 15}, {"bootsArmorItem_t", 1, 27, 15},
+	    {"beltArmorItem_t", 1, 28, 15},    {"breastplateArmorItem_t", 1, 29, 15},
+	    {"shoulderplatesArmorItem_t", 1, 30, 15}, {"maskArmorItem_t", 1, 31, 15},
+	    {"scourgeItem_t", 2, 7, 10},       {"magmaCannonItem_t", 2, 8, 10},
+	    {"zeroCannonItem_t", 2, 9, 10},    {"windbladeItem_t", 2, 10, 10},
+	    {"spiritlanceItem_t", 2, 13, 10},  {"stargazeItem_t", 2, 14, 10},
+	    {"fireAmmoItem_t", 3, 0x11, 15},   {"waterAmmoItem_t", 3, 0x12, 15},
+	    {"airAmmoItem_t", 3, 0x13, 15},    {"earthAmmoItem_t", 3, 0x14, 15},
+	    {"invulnerabilityItem_t", 4, 0, 10}, {"rageOrbItem_t", 4, 0, 10},
+	    {"powerShardItem_t", 4, 0, 10},    {"chaosHeartItem_t", 4, 0, 10},
+	};
+	for (auto &k : kinds)
+		if (!_stricmp(k.cls, cls.c_str()))
+			return &k;
+	return nullptr;
+}
+
+float item_value(const Bot &b, const ItemKind &k)
+{
+	uint32_t armor = field<uint32_t>(b.player, kArmorBits);
+	float health = field<float>(b.player, kHealth), max = field<float>(b.player, kMaxHealth);
+	switch (k.kind) {
+	case 0:
+		return max > 0 && health < max ? 1.2f * (1 - health / max) + (k.id ? .3f : 0) : 0;
+	case 1:
+		return armor & (1u << k.id) ? 0 : (k.id == 26 ? 1.5f : 1.0f);
+	case 2:
+		if (!(armor & kGauntlets))
+			return 0;
+		return inv_count(b.player, k.id) < 0 ? .9f : .2f;
+	case 3: {
+		if (!(armor & kGauntlets))
+			return 0;
+		int n = inv_count(b.player, k.id);
+		return n < 50 ? .4f : 0;
+	}
+	default:
+		return .5f;
+	}
+}
+
+// The most wanted item by value (scaled by awareness) over route-free distance; plans a route to it.
+bool plan_item(Bot &b, const KpNav &nav)
+{
+	const auto &objs = nav.data.objects;
+	if (b.item_free_at.size() != objs.size())
+		b.item_free_at.assign(objs.size(), 0);
+	const BotSkill &sk = bot_settings().skills[(b.skill ? b.skill : bot_settings().skill) - 1];
+	int best = -1;
+	float best_score = 0.15f;
+	for (size_t i = 0; i < objs.size(); ++i) {
+		const auto &o = objs[i];
+		if (!o.has_pos || b.item_free_at[i] > g_time)
+			continue;
+		const ItemKind *k = item_kind(o.class_name);
+		if (!k)
+			continue;
+		float dx = o.pos.x - b.pos.x, dy = o.pos.y - b.pos.y, dz = o.pos.z - b.pos.z;
+		float score = item_value(b, *k) * (.3f + sk.awareness) / (1 + sqrtf(dx * dx + dy * dy + dz * dz) / 800);
+		if (score > best_score) {
+			best_score = score;
+			best = static_cast<int>(i);
+		}
+	}
+	for (int attempt = 0; best >= 0 && attempt < 1; ++attempt) {
+		DVector at = objs[best].pos;
+		uint32_t node = nav.graph.nearest(at);
+		if (node == UINT32_MAX) {
+			at.y += kBodyHalfY;
+			node = nav.graph.nearest(at);
+		}
+		if (node != UINT32_MAX && plan(b, nav, node)) {
+			b.item_goal = best;
+			return true;
+		}
+		b.item_free_at[best] = g_time + 30; // unreachable from here for now
+	}
+	b.item_goal = -1;
+	return false;
+}
+
+Vec roam(Bot &b, const KpNav &nav, float dt)
+{
+	if (b.next && b.next >= b.path.size() && b.item_goal >= 0 &&
+	    static_cast<size_t>(b.item_goal) < nav.data.objects.size()) {
+		// Reached the item's node: taken (or not there); expect it after its respawn time.
+		const ItemKind *k = item_kind(nav.data.objects[b.item_goal].class_name);
+		if (b.item_free_at.size() == nav.data.objects.size())
+			b.item_free_at[b.item_goal] = g_time + (k ? k->respawn : 10);
+		kp_log("bots: '%s' at item %s", b.name, nav.data.objects[b.item_goal].class_name.c_str());
+		b.item_goal = -1;
+	}
+	if (b.next == 0 || b.next >= b.path.size()) {
+		if (b.next && b.next >= b.path.size())
+			b.goals++;
+		if (!plan_item(b, nav) && !plan(b, nav)) {
+			b.idle_time += dt;
+			return {};
+		}
+	}
+	const auto &nodes = nav.graph.nodes();
+	auto p = nodes[b.path[b.next]].position;
+	float dx = p.x - b.pos.x, dz = p.z - b.pos.z, dy = p.y - b.pos.y;
+	float dist = sqrtf(dx * dx + dz * dz);
+	if (dist < 20 && fabsf(dy) < kBodyHalfY + kStepHeight) {
+		uint32_t reached = b.path[b.next];
+		++b.next;
+		b.best_dist = 1e9f;
+		b.progress_timer = 0;
+		if (std::find(b.recent.begin(), b.recent.end(), reached) == b.recent.end()) {
+			b.stuck_time = 0;
+			b.avoid.clear();
+			b.recent.push_back(reached);
+			if (b.recent.size() > 24)
+				b.recent.erase(b.recent.begin());
+		}
+		return roam(b, nav, 0);
+	}
+	auto *edge = nav.graph.edge(b.path[b.next - 1], b.path[b.next]);
+	b.route_drop = edge && edge->kind != OpenBlood2::NavigationLink::Walk;
+	if (edge && edge->kind == OpenBlood2::NavigationLink::Jump && b.on_ground)
+		b.jump_wanted = true;
+	// Progress: the distance to the next node must reach a new best by 16 units every 1.5 s (a bot
+	// sliding back and forth makes none). stuck_time counts from the last node reached.
+	b.stuck_time += dt;
+	if (dist < b.best_dist - 16) {
+		b.best_dist = dist;
+		b.progress_timer = 0;
+	} else {
+		b.progress_timer += dt;
+		if (b.progress_timer > 1.5f) {
+			b.progress_timer = 0;
+			if (b.stuck_time < 3.5f) {
+				b.jump_wanted = true;
+			} else {
+				b.replans++;
+				b.avoid.push_back(b.path[b.next]);
+				if (auto *e = nav.graph.edge(b.path[b.next - 1], b.path[b.next])) {
+					b.blocked.insert(static_cast<uint32_t>(e - nav.graph.edges().data()));
+					b.blocked_until = g_time + 30;
+				}
+				if (b.item_goal >= 0 && static_cast<size_t>(b.item_goal) < b.item_free_at.size())
+					b.item_free_at[b.item_goal] = g_time + 20; // not reachable this way now
+				b.item_goal = -1;
+				b.next = 0;
+			}
+		}
+		if (b.stuck_time > 10 && fmodf(b.stuck_time, 10) < dt) {
+			b.stucks++;
+			void *other = nearest_player(b);
+			Vec o = other ? object_pos(other) : Vec{1e6f, 1e6f, 1e6f};
+			kp_log("bots: '%s' STUCK %.0f s at (%.0f %.0f %.0f), next node (%.0f %.0f %.0f), server correction "
+			       "(%.1f %.1f %.1f), nearest player %.0f units",
+			       b.name, b.stuck_time, b.pos.x, b.pos.y, b.pos.z, p.x, p.y, p.z, b.correction.x, b.correction.y,
+			       b.correction.z, sqrtf((o.x - b.pos.x) * (o.x - b.pos.x) + (o.z - b.pos.z) * (o.z - b.pos.z)));
+		}
+	}
+	b.move_yaw = atan2f(dx, dz);
+	if (dist <= 0.01f)
+		return {};
+	Vec d = {dx / dist, 0, dz / dist};
+	// Give way to players ahead: keep right of them (both sides do, so they pass), and when stuck beside
+	// one, back off at an angle for a moment.
+	if (void *other = nearest_player(b)) {
+		Vec o = object_pos(other);
+		float ox = o.x - b.pos.x, oz = o.z - b.pos.z, od = sqrtf(ox * ox + oz * oz);
+		if (od < 110 && fabsf(o.y - b.pos.y) < 90 && od > 0.01f) {
+			float ahead = (ox * d.x + oz * d.z) / od;
+			Vec right = {d.z, 0, -d.x};
+			if (b.stuck_time > 2 && od < 70)
+				d = {-ox / od * .7f + right.x * .7f, 0, -oz / od * .7f + right.z * .7f};
+			else if (ahead > .3f)
+				d = {d.x + right.x * ahead, 0, d.z + right.z * ahead};
+			float l = sqrtf(d.x * d.x + d.z * d.z);
+			d = {d.x / l, 0, d.z / l};
+		}
+	}
+	return {d.x * kRunSpeed, 0, d.z * kRunSpeed};
+}
+
+// ---- Brain (M4): sight, aim, fight ----
+
+// Game settings the shell copied from the server's start request (Documentation/engine/teams.md):
+// game type (1 deathmatch, 2 Conquer) and teamplay (0 off, 1 no team damage, 2 team kills penalised).
+constexpr int kShellGameType = 0x1d0, kShellTeamPlay = 0x1f0, kPlayerTeam = 0x24c;
+uint32_t game_type()
+{
+	void *sh = kp_shell();
+	return sh ? field<uint32_t>(sh, kShellGameType) : 1;
+}
+uint32_t team_play()
+{
+	void *sh = kp_shell();
+	uint32_t t = sh ? field<uint32_t>(sh, kShellTeamPlay) : 0;
+	return t <= 3 ? t : 0;
+}
+
+// Whether `other` is an enemy of `self`: everyone in deathmatch and Conquer, the other teams in team games.
+bool kp_bots_enemies(void *self, void *other)
+{
+	return !team_play() || field<uint32_t>(self, kPlayerTeam) != field<uint32_t>(other, kPlayerTeam);
+}
+
+// Team games: the emptiest of the first `teams` teams, counting players already in the world.
+uint8_t choose_team(const Bot &self)
+{
+	unsigned count[4] = {};
+	void *srv = server();
+	uint8_t *sentinel = static_cast<uint8_t *>(srv) + kClientList;
+	for (void *n = field<void *>(srv, kClientList + 4); n && n != sentinel; n = field<void *>(n, 4)) {
+		void *c = field<void *>(n, 8);
+		void *p = field<void *>(c, kUserData);
+		if (c == self.client || !p || field<uint32_t>(c, kState) != kInWorld)
+			continue;
+		uint32_t t = field<uint32_t>(p, kPlayerTeam);
+		if (t < 4)
+			count[t]++;
+	}
+	unsigned teams = bot_settings().teams, best = 0;
+	for (unsigned t = 1; t < teams; ++t)
+		if (count[t] < count[best])
+			best = t;
+	return static_cast<uint8_t>(best);
+}
+
+// Team kills cost frags in teamplay 2: hold fire while a teammate is near the line of fire.
+bool teammate_in_line(const Bot &b, Vec from, Vec to)
+{
+	if (team_play() != 2)
+		return false;
+	void *srv = server();
+	uint8_t *sentinel = static_cast<uint8_t *>(srv) + kClientList;
+	Vec d = {to.x - from.x, to.y - from.y, to.z - from.z};
+	float len2 = d.x * d.x + d.y * d.y + d.z * d.z;
+	for (void *n = field<void *>(srv, kClientList + 4); n && n != sentinel; n = field<void *>(n, 4)) {
+		void *c = field<void *>(n, 8);
+		void *p = field<void *>(c, kUserData);
+		if (!p || p == b.player || field<uint32_t>(c, kState) != kInWorld ||
+		    field<uint32_t>(p, kPlayerState) != kAlive || kp_bots_enemies(b.player, p))
+			continue;
+		Vec v = object_pos(p);
+		Vec w = {v.x - from.x, v.y - from.y, v.z - from.z};
+		float t = len2 > 0 ? (w.x * d.x + w.y * d.y + w.z * d.z) / len2 : 0;
+		if (t < 0 || t > 1.1f)
+			continue;
+		float cx = w.x - d.x * t, cy = w.y - d.y * t, cz = w.z - d.z * t;
+		if (cx * cx + cy * cy + cz * cz < 60.0f * 60.0f)
+			return true;
+	}
+	return false;
+}
+
+// Highest frag count among the other players in the world.
+int top_frags(void *self)
+{
+	int top = INT_MIN;
+	void *srv = server();
+	uint8_t *sentinel = static_cast<uint8_t *>(srv) + kClientList;
+	for (void *n = field<void *>(srv, kClientList + 4); n && n != sentinel; n = field<void *>(n, 4)) {
+		void *c = field<void *>(n, 8);
+		void *p = field<void *>(c, kUserData);
+		if (p && p != self && field<uint32_t>(c, kState) == kInWorld && field<int>(p, kFrags) > top)
+			top = field<int>(p, kFrags);
+	}
+	return top;
+}
+
+// Inventory (weapons.md): player+0x54 points to it; +4 list head, node {+4 id, +8 count, +0xc next}.
+// Count of item `id` (weapon ids 2..14, ammo 0x11..0x14), -1 when absent. Reads are guarded: the layout
+// is confirmed by the inventory log at spawn.
+int inv_count(void *player, uint32_t id)
+{
+	__try {
+		void *inv = field<void *>(player, 0x54);
+		int guard = 0;
+		for (void *n = inv ? field<void *>(inv, 4) : nullptr; n && guard < 64; n = field<void *>(n, 0xc), ++guard)
+			if (field<uint32_t>(n, 4) == id)
+				return field<int>(n, 8);
+	} __except (EXCEPTION_EXECUTE_HANDLER) {
+	}
+	return -1;
+}
+
+void log_inventory(const Bot &b)
+{
+	char out[256] = {};
+	size_t len = 0;
+	for (uint32_t id = 2; id <= 0x2c; ++id) {
+		int n = inv_count(b.player, id);
+		if (n >= 0 && len < sizeof out - 16)
+			len += _snprintf_s(out + len, sizeof out - len, _TRUNCATE, " %u:%d", id, n);
+	}
+	kp_log("bots: '%s' inventory:%s", b.name, out[0] ? out : " (none read)");
+}
+
+// Best usable weapon at `distance`: owned, enough ammo, highest score; switches with 0x2c then 0x2d
+// (the client's sequence; the server fires the new weapon with the next 0x31).
+void choose_weapon(Bot &b, float distance)
+{
+	uint8_t best = 0;
+	float best_score = 0;
+	for (uint8_t id = 2; id <= 14; ++id) {
+		const BotWeapon *w = bot_weapon(id);
+		if (!w || inv_count(b.player, id) < 0)
+			continue;
+		if (w->ammo_type && inv_count(b.player, w->ammo_type) < bot_ammo_per_shot(id))
+			continue;
+		float s = bot_weapon_score(*w, distance);
+		if (id == b.weapon)
+			s *= 1.15f; // keep the weapon in hand unless another is clearly better
+		if (s > best_score) {
+			best_score = s;
+			best = id;
+		}
+	}
+	if (!best || best == b.weapon)
+		return;
+	KpMessage m;
+	kp_msg_begin(&m);
+	kp_msg_put(&m, best);
+	kp_msg_deliver(b.client, 0x2c, &m);
+	kp_msg_begin(&m);
+	kp_msg_put(&m, best);
+	kp_msg_deliver(b.client, kWeaponSelectReady, &m);
+	kp_log("bots: '%s' switches weapon %u -> %u (%s) at %.0f units", b.name, b.weapon, best, bot_weapon(best)->name,
+	       distance);
+	b.weapon = best;
+	b.fire_timer = 0;
+}
+
+// Eye: the server's head point, origin + 34 standing (movement.md).
+Vec eye(Vec p) { return {p.x, p.y + 34, p.z}; }
+
+bool clear_line(const KpNav *nav, Vec from, Vec to)
+{
+	if (!nav)
+		return true;
+	CollisionHit hit;
+	return nav->collision.sweep(dv(from), dv(to), {1, 1, 1}, hit, 0.01, OpenBlood2::StartOverlap::Leave) !=
+	       CollisionQuery::Hit;
+}
+
+// Every 0.1 s: the nearest enemy in view (vision range, 160 degree field unless already fought,
+// clear line from eye to eye), its velocity from successive positions.
+void sense(Bot &b, const KpNav *nav, float dt)
+{
+	const BotSkill &sk = bot_settings().skills[b.skill - 1];
+	// Test only: KPCBOT_NOFIGHT=1 keeps bots roaming (navigation checks).
+	static bool no_fight = GetEnvironmentVariableA("KPCBOT_NOFIGHT", nullptr, 0) != 0;
+	if (b.enemy && b.enemy_visible)
+		b.enemy_seen += dt;
+	b.sense_timer += dt;
+	if (b.sense_timer < 0.1f)
+		return;
+	float t = b.sense_timer;
+	b.sense_timer = 0;
+	void *srv = server();
+	uint8_t *sentinel = static_cast<uint8_t *>(srv) + kClientList;
+	void *best = nullptr;
+	float best_d = sk.vision * sk.vision;
+	Vec best_pos = {};
+	for (void *n = field<void *>(srv, kClientList + 4); n && n != sentinel; n = field<void *>(n, 4)) {
+		void *c = field<void *>(n, 8);
+		void *p = field<void *>(c, kUserData);
+		if (field<uint32_t>(c, kState) != kInWorld || !p || p == b.player ||
+		    field<uint32_t>(p, kPlayerState) != kAlive || !kp_bots_enemies(b.player, p) || no_fight)
+			continue;
+		Vec v = object_pos(p);
+		float dx = v.x - b.pos.x, dy = v.y - b.pos.y, dz = v.z - b.pos.z;
+		float d = dx * dx + dy * dy + dz * dz;
+		if (game_type() == 2 && field<int>(p, kFrags) >= top_frags(b.player))
+			d *= 0.4f; // Conquer: the frag leader is worth 3
+		if (d >= best_d)
+			continue;
+		if (p != b.enemy && fabsf(bot_angle(atan2f(dx, dz), b.view_yaw)) > 1.4f)
+			continue;
+		if (!clear_line(nav, eye(b.pos), eye(v)))
+			continue;
+		best = p;
+		best_d = d;
+		best_pos = v;
+	}
+	if (best) {
+		if (best == b.enemy && b.enemy_visible)
+			b.enemy_vel = {(best_pos.x - b.enemy_pos.x) / t, (best_pos.y - b.enemy_pos.y) / t,
+			               (best_pos.z - b.enemy_pos.z) / t};
+		else {
+			b.enemy_vel = {};
+			if (best != b.enemy || !b.enemy_visible)
+				b.enemy_seen = 0;
+		}
+		b.enemy = best;
+		b.enemy_pos = best_pos;
+		b.last_seen = best_pos;
+		b.enemy_visible = true;
+		b.chase_time = 0;
+		b.goal = UINT32_MAX;
+	} else if (b.enemy) {
+		if (b.enemy_visible)
+			b.next = 0; // plan the chase from here
+		b.enemy_visible = false;
+		if (field<uint32_t>(b.enemy, kPlayerState) != kAlive)
+			b.enemy = nullptr;
+	}
+}
+
+// Facing the visible enemy: turn toward it (with lead and noise), fire when on target and in range,
+// keep the weapon's distance band and strafe by agility.
+// Along the graph to the enemy's node; replans when the route ends or at most once a second as the
+// enemy moves.
+Vec pursue(Bot &b, const KpNav &nav, float dt)
+{
+	b.pursue_timer -= dt;
+	bool done = b.next == 0 || b.next >= b.path.size();
+	if (done || b.pursue_timer <= 0) {
+		b.pursue_timer = 1.0f;
+		uint32_t node = nav.graph.nearest(dv(b.enemy_pos));
+		if (node != UINT32_MAX && (done || node != b.goal || b.path.back() != node)) {
+			b.item_goal = -1;
+			if (plan(b, nav, node))
+				b.goal = node;
+			else
+				b.goal = UINT32_MAX;
+		}
+	}
+	if (b.next == 0 || b.next >= b.path.size())
+		return {};
+	return roam(b, nav, dt);
+}
+
+Vec fight(Bot &b, const KpNav *nav, const BotSkill &sk, float dt)
+{
+	b.route_drop = false;
+	{
+		float ddx = b.enemy_pos.x - b.pos.x, ddz = b.enemy_pos.z - b.pos.z;
+		b.weapon_timer -= dt;
+		if (b.weapon_timer <= 0 || !b.weapon) {
+			b.weapon_timer = 0.5f;
+			choose_weapon(b, sqrtf(ddx * ddx + ddz * ddz));
+		}
+	}
+	const BotWeapon *w = bot_weapon(b.weapon);
+	Vec from = eye(b.pos);
+	Vec at = b.enemy_pos;
+	float dx = at.x - b.pos.x, dz = at.z - b.pos.z;
+	float flat = sqrtf(dx * dx + dz * dz);
+	if (w && w->speed > 0) {
+		float lead = flat / w->speed;
+		at = {at.x + b.enemy_vel.x * lead, at.y + b.enemy_vel.y * lead * .5f, at.z + b.enemy_vel.z * lead};
+	}
+	Vec aim = {at.x - from.x, at.y + (w && w->splash ? -30.0f : 10.0f) - from.y, at.z - from.z};
+	b.noise_timer -= dt;
+	if (b.noise_timer <= 0) {
+		b.noise_timer = 0.25f;
+		b.noise_yaw = sk.aim_error * (rand() / (float)RAND_MAX * 2 - 1);
+		b.noise_pitch = sk.aim_error * .5f * (rand() / (float)RAND_MAX * 2 - 1);
+	}
+	float want_yaw = atan2f(aim.x, aim.z) + b.noise_yaw;
+	float want_pitch = atan2f(aim.y, sqrtf(aim.x * aim.x + aim.z * aim.z)) + b.noise_pitch;
+	b.view_yaw = bot_turn(b.view_yaw, want_yaw, sk.turn_rate * dt);
+	b.view_pitch = bot_turn(b.view_pitch, want_pitch, sk.turn_rate * dt);
+	float err = fabsf(bot_angle(atan2f(aim.x, aim.z), b.view_yaw));
+	float body = atan2f(20.0f, flat > 1 ? flat : 1);
+	b.fire_timer += dt;
+	if (w && b.enemy_seen >= sk.reaction && err < body + sk.fire_cone && bot_weapon_score(*w, flat) > 0 &&
+	    b.fire_timer >= w->refire && !teammate_in_line(b, from, b.enemy_pos)) {
+		b.fire_timer = 0;
+		float cp = cosf(b.view_pitch);
+		fire(b, from, {sinf(b.view_yaw) * cp, sinf(b.view_pitch), cosf(b.view_yaw) * cp}, w->aflags);
+		if (++b.shots % 20 == 1)
+			kp_log("bots: '%s' fires %s at %.0f units (%u shots); target health %.0f, ammo %d, aim error %.3f, "
+			       "pitch %.3f",
+			       b.name, w->name, flat, b.shots, field<float>(b.enemy, kHealth),
+			       w->ammo_type ? inv_count(b.player, w->ammo_type) : -1, err, b.view_pitch);
+	}
+	// Out of the weapon's reach: run to the enemy along the graph (still aiming and firing when in range).
+	if (nav && (!w || bot_weapon_score(*w, flat) <= 0 || fabsf(b.enemy_pos.y - b.pos.y) > 120))
+		return pursue(b, *nav, dt);
+	// Movement: close in beyond the band, back off inside it, strafe with agility.
+	Vec dir = flat > 1 ? Vec{dx / flat, 0, dz / flat} : Vec{0, 0, 1};
+	float forward = 0;
+	if (w && flat > w->far_ * .8f)
+		forward = 1;
+	else if (w && flat < w->near_)
+		forward = -1;
+	else if (!w)
+		forward = -1;
+	b.strafe_timer -= dt;
+	if (b.strafe_timer <= 0) {
+		b.strafe_timer = 0.6f + rand() / (float)RAND_MAX;
+		float r = rand() / (float)RAND_MAX;
+		b.strafe = r < sk.agility ? (rand() & 1 ? 1.0f : -1.0f) : 0.0f;
+		if (b.on_ground && rand() / (float)RAND_MAX < sk.agility * .15f)
+			b.jump_wanted = true;
+	}
+	Vec side = {dir.z, 0, -dir.x};
+	Vec move = {dir.x * forward + side.x * b.strafe, 0, dir.z * forward + side.z * b.strafe};
+	float len = sqrtf(move.x * move.x + move.z * move.z);
+	if (len < 0.01f)
+		return {};
+	// Do not run off a ledge while fighting: the body must still find ground ahead.
+	if (nav && b.on_ground) {
+		Vec ahead = {b.pos.x + move.x / len * 48, b.pos.y, b.pos.z + move.z / len * 48};
+		CollisionHit hit;
+		if (!sweep(*nav, ahead, {ahead.x, ahead.y - 80, ahead.z}, hit))
+			return pursue(b, *nav, dt);
+	}
+	return {move.x / len * kRunSpeed, 0, move.z / len * kRunSpeed};
+}
+
 // Client-side movement as the game's client does it: the bot computes where it wants to be and
 // sends MID_PLAYER_POSITION; the game moves its object there through the engine's collision.
 void move(Bot &b, float dt)
@@ -299,6 +1038,12 @@ void move(Bot &b, float dt)
 		b.pos = object_pos(b.player);
 		b.vel = {};
 		b.spawned = true;
+		b.on_ground = false;
+		b.teleport_flag = true;
+		b.next = 0;
+		b.stuck_time = 0;
+		b.avoid.clear();
+		b.recent.clear();
 		kp_log("bots: '%s' at (%.0f %.0f %.0f), move code %u", b.name, b.pos.x, b.pos.y, b.pos.z, code);
 	}
 	test_spot(b, code);
@@ -307,6 +1052,11 @@ void move(Bot &b, float dt)
 		kp_log("bots: '%s' player state %u -> %u, health %.0f, frags %d", b.name, b.last_pstate, pstate,
 		       field<float>(b.player, kHealth), field<int>(b.player, kFrags));
 		b.last_pstate = pstate;
+		if (pstate == kAlive) {
+			log_inventory(b);
+			b.weapon = 0; // respawned: choose again
+			b.item_goal = -1;
+		}
 	}
 	int frags = field<int>(b.player, kFrags);
 	if (frags != b.last_frags) {
@@ -317,6 +1067,8 @@ void move(Bot &b, float dt)
 		// Dead: press Fire after a second, as a player clicks to respawn.
 		b.dead_time += dt;
 		b.fire_held = b.dead_time > 1.0f && fmodf(b.dead_time, 0.5f) < 0.25f;
+		b.enemy = nullptr;
+		b.goal = UINT32_MAX;
 		return;
 	}
 	if (b.dead_time > 0)
@@ -327,42 +1079,45 @@ void move(Bot &b, float dt)
 		char v[32];
 		return GetEnvironmentVariableA("KPCBOT_TESTTURN", v, sizeof v) ? static_cast<float>(atof(v)) : kTurnRate;
 	}();
-	float speed = kRunSpeed;
-	// Test only: KPCBOT_TESTATTACK=1 chases the first human player and attacks at close range.
-	static bool attack = GetEnvironmentVariableA("KPCBOT_TESTATTACK", nullptr, 0) != 0;
-	void *target = attack ? nearest_player(b) : nullptr;
-	if (target && field<uint32_t>(target, kPlayerState) == kAlive) {
-		Vec t = object_pos(target);
-		float dx = t.x - b.pos.x, dy = t.y - b.pos.y, dz = t.z - b.pos.z;
-		float dist = sqrtf(dx * dx + dz * dz);
-		b.yaw = atan2f(dx, dz);
-		if (dist < 60)
-			speed = 0;
-		b.fire_timer += dt;
-		if (dist < 150 && b.fire_timer >= 0.25f) {
-			b.fire_timer = 0;
-			float len = sqrtf(dx * dx + dy * dy + dz * dz);
-			Vec origin = {b.pos.x, b.pos.y + 20, b.pos.z};
-			Vec dir = {dx / len, (dy - 20) / len, dz / len};
-			fire(b, origin, dir);
-			b.shots++;
-			if (b.shots % 20 == 1)
-				kp_log("bots: '%s' attacks at %.0f units (%u shots)", b.name, dist, b.shots);
+	auto nav = kp_nav();
+	Vec wish = {};
+	if (b.skill == 0)
+		b.skill = bot_settings().skill;
+	const BotSkill &sk = bot_settings().skills[b.skill - 1];
+	sense(b, nav.get(), dt);
+	if (b.enemy && b.enemy_visible) {
+		wish = fight(b, nav.get(), sk, dt);
+	} else if (b.enemy && nav && b.chase_time < 6) {
+		// Lost sight: run along the graph to where the enemy was last seen.
+		b.chase_time += dt;
+		if (b.goal == UINT32_MAX) {
+			b.goal = nav->graph.nearest(dv(b.last_seen));
+			if (b.goal == UINT32_MAX || !plan(b, *nav, b.goal)) {
+				b.enemy = nullptr;
+				b.goal = UINT32_MAX;
+			}
 		}
+		wish = roam(b, *nav, dt);
+		if (b.next == 0 || b.next >= b.path.size())
+			b.enemy = nullptr;
+		b.view_yaw = bot_turn(b.view_yaw, b.move_yaw, sk.turn_rate * dt);
+	} else if (nav) {
+		b.enemy = nullptr;
+		b.goal = UINT32_MAX;
+		wish = roam(b, *nav, dt);
+		b.view_yaw = bot_turn(b.view_yaw, b.move_yaw, sk.turn_rate * dt);
+		b.view_pitch = 0;
 	} else {
-		b.yaw += turn * dt;
+		b.view_yaw += turn * dt;
+		wish = {sinf(b.view_yaw) * kRunSpeed, 0, cosf(b.view_yaw) * kRunSpeed};
 	}
-	b.vel.x = sinf(b.yaw) * speed;
-	b.vel.z = cosf(b.yaw) * speed;
-	b.vel.y += kGravity * dt;
-	if (b.vel.y < -2000)
-		b.vel.y = -2000;
+	b.yaw = b.view_yaw;
 	b.send_timer += dt;
 	if (b.send_timer < kSendInterval)
 		return;
-	float t = b.send_timer;
+	float t = b.send_timer > 0.1f ? 0.1f : b.send_timer;
 	b.send_timer = 0;
-	Vec want = {b.pos.x + b.vel.x * t, b.pos.y + b.vel.y * t, b.pos.z + b.vel.z * t};
+	Vec want = physics(b, nav.get(), wish, t);
 	KpMessage m;
 	kp_msg_begin(&m);
 	kp_msg_put(&m, code);
@@ -370,18 +1125,32 @@ void move(Bot &b, float dt)
 	kp_msg_put(&m, static_cast<int16_t>(b.vel.x));
 	kp_msg_put(&m, static_cast<int16_t>(b.vel.y));
 	kp_msg_put(&m, static_cast<int16_t>(b.vel.z));
-	kp_msg_put(&m, static_cast<uint8_t>(b.on_ground ? 0x21 : 0x01));
+	// 1: solid; 0x20: standing on ground; 8: position forced (no fall damage from the jump to it).
+	uint8_t flags = static_cast<uint8_t>(0x01 | (b.on_ground ? 0x20 : 0) | (b.teleport_flag ? 0x08 : 0));
+	b.teleport_flag = false;
+	kp_msg_put(&m, flags);
 	kp_msg_deliver(b.client, kPlayerPosition, &m);
 	Vec got = object_pos(b.player);
-	b.on_ground = b.vel.y < 0 && got.y > want.y + 0.5f;
-	if (b.on_ground)
-		b.vel.y = 0;
+	float ex = got.x - want.x, ey = got.y - want.y, ez = got.z - want.z;
+	b.correction = {ex, ey, ez};
+	if (!nav) {
+		b.on_ground = b.vel.y < 0 && got.y > want.y + 0.5f;
+		if (b.on_ground)
+			b.vel.y = 0;
+	} else if (ex * ex + ey * ey + ez * ez > 1.0f) {
+		// The server's collision (doors, other players, world models we do not model) stopped us.
+		if (ey > 0.5f && b.vel.y < 0) {
+			b.on_ground = true;
+			b.vel.y = 0;
+		}
+	}
 	b.pos = got;
 	b.log_timer += t;
 	if (b.log_timer >= 2.0f) {
 		b.log_timer = 0;
-		kp_log("bots: '%s' pos (%.0f %.0f %.0f) vel (%.0f %.0f %.0f) %s", b.name, got.x, got.y, got.z, b.vel.x, b.vel.y,
-		       b.vel.z, b.on_ground ? "ground" : "air");
+		kp_log("bots: '%s' pos (%.0f %.0f %.0f) vel (%.0f %.0f %.0f) %s, route %zu/%zu, goals %u, replans %u, stuck %u",
+		       b.name, got.x, got.y, got.z, b.vel.x, b.vel.y, b.vel.z, b.on_ground ? "ground" : "air", b.next,
+		       b.path.size(), b.goals, b.replans, b.stucks);
 	}
 	b.update_timer += t;
 	if (b.update_timer >= 0.08f) {
@@ -405,6 +1174,7 @@ void kp_bots_update(float dt)
 	void *srv = server();
 	if (!srv)
 		return;
+	g_time += dt;
 	hook_commands();
 	for (Bot &b : g_bots) {
 		if (!b.client)
@@ -441,8 +1211,11 @@ void kp_bots_update(float dt)
 			kp_msg_string(&m, b.data + 0x83);
 			kp_msg_put(&m, 0.0f);
 			kp_msg_put(&m, 1.0f);
-			kp_msg_put(&m, static_cast<uint8_t>(0));
+			uint8_t team = team_play() ? choose_team(b) : 0;
+			kp_msg_put(&m, team); // team (teams.md: the init message's last byte)
 			b.init_sent = true;
+			kp_log("bots: '%s' joins game type %u, teamplay %u, team %u, skill %u", b.name, game_type(), team_play(),
+			       team, b.skill ? b.skill : bot_settings().skill);
 			kp_log("bots: '%s' sends MID_PLAYER_MULTIPLAYER_INIT", b.name);
 			kp_msg_deliver(c, kMultiplayerInit, &m);
 			kp_msg_begin(&m);

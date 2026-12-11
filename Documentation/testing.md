@@ -19,15 +19,23 @@ Runtime tests run against the real game through `build/kpcbot-launch.exe` (from 
 ## Scripts
 
 - `powershell -File tools\run-dedicated.ps1 -Name <scenario> -Seconds 30 [-GameArgs '-exec <cfg>']`: starts `Dedicated.exe -nogamespy` through the launcher, waits, stops it by pid and copies our log to `out/runs/`.
+- `build\kpcbot-nav.exe "D:\games\Kiss - Psycho Circus" worlds/deathmatch/PM01.dat`: reads a world from the game's resources and builds its navigation graph offline (nodes, edges, components, start points on the graph).
+- `powershell -File tools\run-roam.ps1 -Seconds 300 [-Maps 01,02]`: 4 roaming bots per deathmatch map on the dedicated server; one summary line per map (graph, STUCK reports, deaths, goals and replans per bot).
+- `powershell -File tools\run-match.ps1 -Map 01 -Seconds 300 [-Bots 4] [-Spec 'Gene 5,Paul 1'] [-Settings 'gametype 1;teamplay 1;fraglimit 200'] [-Name m]`: a fighting match on the dedicated server with a generated server cfg (`out/cfg/<Name>.cfg`); one summary line per bot (frags, deaths, shots, weapon switches, items, STUCK reports, game type and team from the join line).
 - `powershell -File tools\run-pair.ps1 -Name <scenario> -Seconds 40 [-Exec 'bot add Gene']`: dedicated server plus one `client.exe` joining on loopback; `-Exec` lines run on the server after `start`.
 - `powershell -File tools\capture-client.ps1 -Wait 30 -Count 3 -Every 4 -Prefix <name>`: screenshots of the running client window to `out/<name>-<i>.png` (run it alongside `run-pair.ps1`).
 - `powershell -File tools\run-client.ps1 -Name <scenario> -Seconds 45 [-World worlds/deathmatch/PM01]`: the same for `client.exe` in a window. The game rewrites `autoexec.cfg` in its folder on exit; the script backs it up to `out/backup/` and restores it.
+
+## Bot settings
+
+`%LOCALAPPDATA%\kpcbot\kpcbot.ini`, optional: `skill=1..5` (default 3), `teams=2..4` (teams bots fill), `N.field=value` overrides a skill level's field (`reaction`, `aim_error`, `turn_rate`, `fire_cone`, `vision`, `awareness`, `agility`). A line that does not parse makes the whole file ignored (logged).
 
 ## Test switches (environment variables of the game process)
 
 | Variable | Effect |
 |---|---|
-| `KPCBOT_EXEC` | Dedicated.exe: `;`-separated console lines run after `KPCBOT_EXEC_DELAY` ms (default 2000), e.g. `start worlds/deathmatch/PM01;bot add Gene;wait 5000;bot kick`; `wait <ms>` pauses |
+| `KPCBOT_EXEC` | Dedicated.exe: `;`-separated console lines run after `KPCBOT_EXEC_DELAY` ms (default 2000), e.g. `start worlds/deathmatch/PM01;bot add Gene;wait 5000;bot kick`; `wait <ms>` pauses; `bot add <name> [skill 1-5]` |
+| `KPCBOT_NOFIGHT` | Bots neither look for nor fight enemies (roaming checks) |
 | `KPCBOT_DEBUGLEVEL` | Dedicated.exe: engine debug level used while hosting instead of 0 |
 | `KPCBOT_NETTRACE` | Log the engine's Winsock `WSAStartup`/`socket`/`bind`/`ioctlsocket` calls |
 | `KPCBOT_DUMP` | Log a joining client's data block and engine client record (hex) |

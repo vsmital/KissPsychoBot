@@ -1,0 +1,150 @@
+// Skill table and angle helpers follow OpenBlood2 src/server/bot_brain.cpp (Apache License 2.0,
+// NOTICE.md); the weapon table is KPC's (Documentation/engine/weapons.md).
+#include "dll/brain.h"
+#include "dll/kpcbot.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+namespace
+{
+constexpr float kPi = 3.14159265f;
+
+BotSettings load()
+{
+	BotSettings s;
+	// reaction, aim error, turn rate, fire cone, vision, awareness, agility (OpenBlood2's levels).
+	s.skills = {{
+	    {1.8f, .3f, 2.f, .015f, 1200, .15f, .1f},
+	    {1.15f, .17f, 3.2f, .025f, 1800, .3f, .3f},
+	    {.5f, .065f, 6.f, .035f, 3000, .65f, .65f},
+	    {.3f, .032f, 9.f, .05f, 4000, .85f, .85f},
+	    {.2f, .018f, 12.f, .06f, 5000, 1.f, 1.f},
+	}};
+	char dir[MAX_PATH];
+	if (!GetEnvironmentVariableA("LOCALAPPDATA", dir, sizeof dir))
+		return s;
+	char path[MAX_PATH + 32];
+	_snprintf_s(path, _TRUNCATE, "%s\\kpcbot\\kpcbot.ini", dir);
+	FILE *f = nullptr;
+	if (fopen_s(&f, path, "r") || !f)
+		return s;
+	BotSettings out = s;
+	char line[256];
+	int n = 0;
+	bool ok = true;
+	while (fgets(line, sizeof line, f) && ok) {
+		++n;
+		if (char *h = strchr(line, '#'))
+			*h = 0;
+		char key[64], value[64];
+		if (sscanf_s(line, " %63[^= \t] = %63s", key, (unsigned)sizeof key, value, (unsigned)sizeof value) != 2)
+			continue;
+		float v = static_cast<float>(atof(value));
+		static const struct {
+			const char *name;
+			float BotSkill::*member;
+			float low, high;
+		} fields[] = {{"reaction", &BotSkill::reaction, .05f, 5},  {"aim_error", &BotSkill::aim_error, 0, .6f},
+		              {"turn_rate", &BotSkill::turn_rate, .5f, 30}, {"fire_cone", &BotSkill::fire_cone, 0, .5f},
+		              {"vision", &BotSkill::vision, 200, 10000},    {"awareness", &BotSkill::awareness, 0, 1},
+		              {"agility", &BotSkill::agility, 0, 1}};
+		if (!_stricmp(key, "skill")) {
+			ok = v >= 1 && v <= 5;
+			out.skill = static_cast<unsigned>(v);
+			continue;
+		}
+		const char *dot = strchr(key, '.');
+		ok = false;
+		if (dot && dot == key + 1 && key[0] >= '1' && key[0] <= '5')
+			for (auto &fd : fields)
+				if (!_stricmp(dot + 1, fd.name) && v >= fd.low && v <= fd.high) {
+					out.skills[key[0] - '1'].*fd.member = v;
+					ok = true;
+				}
+		if (!_stricmp(key, "teams")) {
+			ok = v >= 2 && v <= 4;
+			out.teams = static_cast<unsigned>(v);
+		}
+	}
+	fclose(f);
+	if (!ok) {
+		kp_log("bots: %s line %d not understood: settings file ignored", path, n);
+		return s;
+	}
+	kp_log("bots: settings from %s (default skill %u)", path, out.skill);
+	return out;
+}
+} // namespace
+
+const BotSettings &bot_settings()
+{
+	static BotSettings s = load();
+	return s;
+}
+
+float bot_angle(float a, float b)
+{
+	float d = fmodf(a - b, 2 * kPi);
+	if (d > kPi)
+		d -= 2 * kPi;
+	else if (d < -kPi)
+		d += 2 * kPi;
+	return d;
+}
+
+float bot_turn(float current, float wanted, float step)
+{
+	float d = bot_angle(wanted, current);
+	return bot_angle(fabsf(d) <= step ? wanted : current + (d > 0 ? step : -step), 0);
+}
+
+const BotWeapon *bot_weapon(uint8_t id)
+{
+	// From weapons.md (refire, range, ammo per shot); preference and band are bot tuning. Held weapons
+	// (Twister, Draco: 0x31 starts, 0x32 stops) and Galaxion (needs its own attack vectors) are not used.
+	// id, name, preference, near, far, speed, refire, melee, splash, ammo type, aflags; ammo per shot below.
+	static const BotWeapon table[] = {
+	    {2, "Fists", .1f, 0, 85, 0, .16f, true, false, 0, 0},
+	    {3, "BeastClaws", .3f, 0, 90, 0, .2f, true, false, 0, 0},
+	    {4, "Punisher", .6f, 0, 115, 0, .66f, true, false, 0, 0},
+	    {5, "Thornblade", .5f, 0, 100, 0, .6f, true, false, 0, 0},
+	    {7, "Scourge", .7f, 100, 1500, 0, .66f, false, false, 0x14, 0},
+	    {8, "MagmaCannon", .8f, 0, 600, 0, 1.53f, false, false, 0x11, 0},
+	    {9, "ZeroCannon", .75f, 0, 1800, 0, .1f, false, false, 0x12, 0},
+	    {10, "Windblade", .85f, 250, 1200, 1024, .7f, false, true, 0x13, 0},
+	    {13, "SpiritLance", .9f, 200, 3000, 0, .1f, false, false, 0x14, 0},
+	    {14, "Stargaze", .95f, 0, 700, 0, 1.56f, false, false, 0x12, 0},
+	};
+	for (auto &w : table)
+		if (w.id == id)
+			return &w;
+	return nullptr;
+}
+
+int bot_ammo_per_shot(uint8_t id)
+{
+	switch (id) {
+	case 7: return 3;
+	case 8: return 4;
+	case 9: return 1;
+	case 10: return 5;
+	case 13: return 80;
+	case 14: return 80;
+	default: return 0;
+	}
+}
+
+float bot_weapon_score(const BotWeapon &w, float distance)
+{
+	if (distance > w.far_ * (w.melee ? 1.1f : 1.0f))
+		return 0; // `far_` is within the weapon's reach (weapons.md): beyond it shots are wasted
+	float s = w.preference;
+	if (distance < w.near_)
+		s *= w.splash ? .2f : .7f;
+	else if (distance > w.far_)
+		s *= .5f;
+	return s;
+}

@@ -172,6 +172,11 @@ void kp_shell_message(void *client, uint8_t id, void *reader)
 	g_message(g_shell, client, id, reader);
 }
 
+void *kp_shell()
+{
+	return g_shell;
+}
+
 void *kp_server_de()
 {
 	return g_server_de;

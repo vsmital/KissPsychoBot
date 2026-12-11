@@ -19,8 +19,24 @@
 - **Commands through the engine's query.** The game asks `ServerDE` `IsCommandOn(hClient, cmd)` for Fire/Use (respawn, animation); we wrap that pointer and answer for bot clients only.
 - **Dedicated server first.** `client.exe` has the server built in at other addresses; bots there are a later lot.
 
+## Decisions from M3 (2026-12-10)
+
+- **The world comes from its file.** The navigation reads the world `.DAT` (v127, [world.md](../engine/world.md)) from the game's own resource sources in `-rez` order (later ones win, as in the game), not the server's in-memory BSP: same data, no ABI. The main BSP's solid polygons whose clip mask blocks a default mover are the collision; world models (doors, lifts, brushes) are not in it yet.
+- **One graph per world, built on a worker thread** when the dedicated console prints `Loaded world:` (the only world-name source mapped so far); bots roam only once it is ready. Graph build is the OpenBlood2 generator unchanged (`src/nav/`), agent = the player body plus half a unit, step 23, jump from `MID_PHYSICS_UPDATE` values (run 400, jump 380, gravity 1200; [movement.md](../engine/movement.md)). No cache yet: the slowest map (PM08) takes 8.5 s in the background.
+- **Bots move with the client's physics against the same collision** (slide, step up, stick to ground, ground/air acceleration 10/2.5), and send the result in `MID_PLAYER_POSITION` with flag 0x20 only when standing and flag 8 after a forced position; when the server's position differs, the bot takes the server's.
+- **Stuck is time since the last route node reached**: jump after 1.5 s without a new best distance, replan from 3.5 s, reported at 10 s.
+
+## Decisions from M4 and M5 (2026-12-11)
+
+- **Brain from OpenBlood2's maths, rebound to KPC data** (`brain.cpp`): skill table and ini, weapon scores by range band and ammo from the inventory list ([weapons.md](../engine/weapons.md)). Held weapons (Twister, Draco) and Galaxion are not used yet. A weapon is never fired beyond its reach.
+- **Sight is a clear line from eye to eye** in our own collision, within the skill's range and a 1.4 rad field (any direction once fighting). Pitch is sent as 0: its sign in `MID_PLAYER_UPDATE` is not mapped.
+- **An enemy out of reach is chased along the graph**, the same route following as roaming; in reach the bot keeps the weapon's distance band and strafes by agility.
+- **No step into a fall**: a standing bot does not move where no floor lies within 500 units below (fall damage starts at 510), unless it follows a graph drop or jump link.
+- **Teams**: the bot picks the emptiest of the first `teams` teams in the init message (the game assigns none); teammates are not enemies; with teamplay 2 (penalised team kills) a teammate within 60 units of the line of fire holds fire. Conquer has no objectives: bots prefer the frag leader (worth 3).
+
 ## Open questions
 
 1. Do the DM worlds carry AI `NodeLink`/`NodeVolume` objects that could seed navigation?
 2. What are KPC's three extra server shell callbacks (18 vs Blood 2's 15)?
-3. The client-side physics of a bot (step height, jump, crouch, fall damage) must match the game client's (`cshell.dll`) closely enough that the server does not correct it: map it for M3.
+3. The engine's step height and terminal velocity (in `client.exe`, not `cshell.dll`); bots assume step 23 (half the body height) and fall at most 2000.
+4. Links the graph does not generate: `jackInBoxItem_t` (likely jump pads), `ringGrapple_t`/`hookGrapple_t`, water (`CWater`), and moving world models (doors, lifts).
