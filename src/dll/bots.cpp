@@ -73,6 +73,7 @@ struct Bot {
 	char data[kDataLen];
 	char name[32];
 	bool init_sent;
+	bool new_world;   // a world started and the engine has not put the bot in it yet
 	// Navigation (route over the world's graph).
 	bool jump_wanted, teleport_flag;
 	std::vector<uint32_t> path;
@@ -1495,6 +1496,7 @@ void kp_bots_on_enter(void *client, void *player)
 {
 	for (Bot &b : g_bots)
 		if (b.client == client) {
+			b.new_world = false;
 			b.player = player;
 			b.spawned = false;
 		}
@@ -1502,8 +1504,26 @@ void kp_bots_on_enter(void *client, void *player)
 
 bool g_world_started;
 
+// A new world: the old world's objects are freed. Each bot keeps its client, name, skill and character and
+// forgets the rest (player, enemy, route, items); it sends nothing until the engine puts it in the new world
+// (kp_bots_on_enter), as messages before that reach a freed player.
 void kp_bots_world_started()
 {
+	static const uint8_t melee[4] = {5, 3, 6, 4};
+	for (Bot &b : g_bots) {
+		if (!b.client)
+			continue;
+		Bot keep = std::move(b);
+		b = Bot{};
+		b.client = keep.client;
+		b.skill = keep.skill;
+		memcpy(b.name, keep.name, sizeof b.name);
+		memcpy(b.data, keep.data, sizeof b.data);
+		b.weapon = melee[static_cast<size_t>(&b - g_bots) % 4];
+		b.goal = UINT32_MAX;
+		b.item_goal = -1;
+		b.new_world = true;
+	}
 	g_world_started = true;
 	std::string world = kp_bots_world_name();
 	kp_log("bots: world %s", world.empty() ? "(name not found)" : world.c_str());
@@ -1571,7 +1591,7 @@ void kp_bots_update(float dt)
 			b.player = nullptr;
 			continue;
 		}
-		if (!b.player)
+		if (!b.player || b.new_world)
 			continue;
 		if (!b.init_sent) {
 			// The client's replies after entering: MID_PLAYER_MULTIPLAYER_INIT (object.lto 0xf4be0: name,

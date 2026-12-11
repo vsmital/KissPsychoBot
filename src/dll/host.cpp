@@ -37,7 +37,8 @@ constexpr int kPrint = 0x220; // ClientDE: print a line to the console (cshell 0
 using UpdateFn = void(__fastcall *)(void *shell, void *);
 uintptr_t g_base;
 UpdateFn g_update;
-char g_world[100];
+char g_world[100];  // the first world
+char g_worlds[400]; // KPCBOT_HOST: ';'-separated worlds, the game's map list (rotation)
 unsigned g_frames;
 
 template <typename T> T at(uintptr_t rva)
@@ -76,8 +77,13 @@ void host(void *shell)
 	reinterpret_cast<void(__cdecl *)(char *, int, const char *, const char *, const char *, int, int, int)>(at<void *>(kSession))(
 	    reinterpret_cast<char *>(nethost + 0xc), 0x1000, "kpcbot", "ClientHost", level, 1, 0, maxp);
 	reinterpret_cast<void(__fastcall *)(void *, void *)>(at<void *>(kGameInfoFill))(net, nullptr);
-	strncpy_s(reinterpret_cast<char *>(info + 0x40), 0x7f, g_world, _TRUNCATE); // maps[0]
-	field<int>(info, 0x1910) = 1;                                                 // map count
+	int maps = 0; // game info +0x40 maps[50][0x7f], count +0x1910
+	char list[sizeof g_worlds];
+	strcpy_s(list, g_worlds);
+	char *next = nullptr;
+	for (char *w = strtok_s(list, ";", &next); w && maps < 50; w = strtok_s(nullptr, ";", &next))
+		strncpy_s(reinterpret_cast<char *>(info + 0x40 + 0x7f * maps++), 0x7f, w, _TRUNCATE);
+	field<int>(info, 0x1910) = maps;
 	reinterpret_cast<void(__fastcall *)(void *, void *)>(at<void *>(kClientDataFill))(at<void *>(kClientData), nullptr);
 	reinterpret_cast<void(__fastcall *)(void *, void *, int)>(at<void *>(kEnterLoading))(shell, nullptr, 0);
 
@@ -211,8 +217,9 @@ LONG CALLBACK crash_log(EXCEPTION_POINTERS *e)
 	char buf[128];
 	CONTEXT *c = e->ContextRecord;
 	where(c->Eip, buf, sizeof buf);
-	kp_log("crash: access violation at %s (%08lx), address %08lx, ecx %08lx edx %08lx", buf, c->Eip,
-	       static_cast<unsigned long>(e->ExceptionRecord->ExceptionInformation[1]), c->Ecx, c->Edx);
+	kp_log("crash: access violation at %s (%08lx), address %08lx, ecx %08lx edx %08lx esi %08lx edi %08lx ebx %08lx ebp %08lx",
+	       buf, c->Eip, static_cast<unsigned long>(e->ExceptionRecord->ExceptionInformation[1]), c->Ecx, c->Edx, c->Esi,
+	       c->Edi, c->Ebx, c->Ebp);
 	auto sp = reinterpret_cast<uintptr_t *>(c->Esp);
 	for (int i = 0, shown = 0; i < 256 && shown < 16; ++i) {
 		uintptr_t v;
@@ -236,8 +243,9 @@ void kp_host_attach(HMODULE cshell)
 {
 	if (g_base)
 		return;
-	if (!GetEnvironmentVariableA("KPCBOT_HOST", g_world, sizeof g_world))
-		g_world[0] = 0;
+	if (!GetEnvironmentVariableA("KPCBOT_HOST", g_worlds, sizeof g_worlds))
+		g_worlds[0] = 0;
+	strncpy_s(g_world, g_worlds, strcspn(g_worlds, ";"));
 	char hex[65];
 	if (!kp_sha256_module(cshell, hex) || strcmp(hex, kCshellBuild)) {
 		kp_log("host: cshell.dll build unknown");

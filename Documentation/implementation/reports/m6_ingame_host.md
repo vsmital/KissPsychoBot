@@ -19,6 +19,15 @@
 | client.exe `KPCBOT_HOST`, `KPCBOT_SPECTATE=1`, `+bots 6`, 75 s | 57 frags, no crash; the host player stays up (bots ignore it, it respawns at once when killed by splash). Bot models seen: running, aiming, gibbed, with shot trails (crop kept outside git, `out/view-0-zoom.png`) |
 | client.exe `KPCBOT_HOST=worlds/deathmatch/PM01`, `+bots 3`, 75 s | `StartGame` returns 0, shell state 2 → 5 → 1; 3 bots join (characters 0-2), 20 frags, 0 STUCK, no crash; screenshot: kill feed "Gene killed Paul", bots on the scoreboard |
 
+## World change
+
+No world change with bots had been run on either host. On the in-game host (`KPCBOT_HOST` with PM01;PM02, `+c_FragLimit 5`) the level ended, PM02 loaded, the bots rejoined and the game crashed on the first one's `MID_PLAYER_MULTIPLAYER_INIT` (access violation in the weapon cleanup `object.lto` `0xf4ba0`/`0x5fc10`, later runs in the heap). The dedicated server survived the same change by luck. Cause: between `PostStartWorld` and `OnClientEnterWorld` the bots kept sending movement messages for their old, freed players. Two guesses were tried and dropped (a 0.5 s delay before the join replies; waiting for other clients still loading: every client was already in the world). Fix: bots are reset at `PostStartWorld` and silent until re-entered.
+
+| Run | Result |
+|---|---|
+| client.exe PM01;PM02, frag limit 5, `+bots 3`, 180 s | PM01 → PM02 → PM01 → PM02, bots rejoin each time, 35 frags, no crash |
+| Dedicated, `start` PM01, PM02, PM03 at 15-20 s | bots rejoin each world and score (4, 2, 12 frags) |
+
 ## Release
 
 - The launcher finds the game by `--game`, `KPCBOT_GAME`, its own folder, then the uninstall entry `Kiss - Psycho Circus` (`InstallLocation`, else the folder of `UninstallString`); no built-in path. Starting psycho.exe it passes its arguments to the DLL as `KPCBOT_ARGS`, so `+bots` reaches client.exe.
@@ -33,4 +42,3 @@
 
 ## Open
 
-- A world change on the in-game host with bots in (the dedicated server keeps them across worlds).

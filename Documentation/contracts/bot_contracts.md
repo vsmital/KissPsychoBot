@@ -59,4 +59,5 @@
 - **One bot code, two server copies.** The bot code keys the server code by module hash: `server.dll` (Dedicated.exe) or `client.exe` itself, each with its own `g_pServerMgr`, `CreateClient` and `RemoveClient`; record, packet and shell layouts are the same ([clients.md](../engine/clients.md)).
 - **The world name comes from the server manager** (`[[g_pServerMgr+0x1a4]]+0x16`), read at the shell's `PostStartWorld` in both hosts; the dedicated console line is no longer used.
 - **Bots are added by count when a multiplayer world starts**: `+bots N` and `+bot_skill N` on the game's command line, or `bots=N` in the ini; bots already in stay across worlds, missing ones are added up to N. Single player (game type 0) gets none.
+- **A new world resets the bots** (at `PostStartWorld`): each keeps its client, name, skill and character and drops its player, enemy, route and item state; it sends nothing until `OnClientEnterWorld` gives it the new player ([clients.md](../engine/clients.md), world change).
 - **Hosting from the menu is the player's**; tests host through a test switch (`KPCBOT_HOST`) that makes the Host Game screen's own `StartGame` call.

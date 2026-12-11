@@ -87,6 +87,8 @@ Feasible with the engine's own function and **no dummy connection**: pass `conn 
 3. Next tick the engine moves it to state 2; when `c+0x2b0 == 2` set `c+0x2b4 = 3` (the msg 9 ack). Next tick `OnClientEnterWorld` builds the player; `c+0x2a4` holds it. Repeat 3 after every world change.
 4. Drop: `0x1e94b([0x4e3d0], c)` or `ServerDE+0xf8`.
 
+**World change (observed 2026-12-11, both hosts).** The old world's objects, players included, are freed when it ends; the client keeps its user data (`+0x2a8`) pointing at the old player and its state may stay 3 until the engine puts it back (`ConnectClientToWorld`, `OnClientEnterWorld`, a new player). A client message delivered in between reaches the game's handler with the freed player: the game writes into freed memory, and in `client.exe` (heap reused at once) a later `MID_PLAYER_MULTIPLAYER_INIT` crashes in the weapon cleanup `0xf4ba0`/`0x5fc10` or in the heap. New player objects reuse old addresses, assigned to other clients.
+
 `isLocal = 1` would skip steps 3 and the file check, but marks the bot `CIF_LOCAL` to the game (`GetClientInfoFlags` `ServerDE+0xec` `0x27607` maps flag 2 → 1) and touches `server+0x198`; avoid unless the file check blocks. A synthetic `HCLIENT` handed straight to the shell is worse: `0x1dd92`, the update builder and the ServerDE client functions walk the server list and read most fields above.
 
 Open: whether object.lto treats `CIF_LOCAL` specially; the exact meaning of msgs 6, 8, 10, 13; whether the server file list (`server+0x794`) is non-empty on stock DM maps (pending files block a non-local client); the game's client-data format (players.md).
