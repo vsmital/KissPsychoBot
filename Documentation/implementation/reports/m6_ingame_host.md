@@ -31,6 +31,10 @@ No world change with bots had been run on either host. On the in-game host (`KPC
 
 `+fraglimit 3` on the dedicated command line did nothing: `Dedicated.exe` drops `+` variables other than `+gamespy_port` ([dedicated.md](../../engine/dedicated.md)). The console (`fraglimit 3` before `start`) works as well as the file; the README says so.
 
+## Character options on the in-game host (2026-12-11)
+
+`KPCBOT_HOST` PM01, `+bots 3 +bot_characters demon,celestial`, then in the game console `bot add Kim 3 the beast king` and `bot add Zed 2 wizard`, 60 s: characters 3, 2, 3 with Punisher and Twister at spawn; Kim joined as character 1 with BeastClaws; `wizard` refused with the list of names; 21 frags, no crash. The ini key `characters` goes through the same settings code (checked on the dedicated server).
+
 ## Release
 
 - The launcher finds the game by `--game`, `KPCBOT_GAME`, its own folder, then the uninstall entry `Kiss - Psycho Circus` (`InstallLocation`, else the folder of `UninstallString`); no built-in path. Starting psycho.exe it passes its arguments to the DLL as `KPCBOT_ARGS`, so `+bots` reaches client.exe.
