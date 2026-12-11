@@ -103,9 +103,10 @@ float bot_turn(float current, float wanted, float step)
 
 const BotWeapon *bot_weapon(uint8_t id)
 {
-	// From weapons.md (refire, range, ammo per shot); preference and band are bot tuning. Held weapons
-	// (Twister, Draco: 0x31 starts, 0x32 stops) and Galaxion (needs its own attack vectors) are not used.
-	// id, name, preference, near, far, speed, refire, melee, splash, ammo type, aflags; ammo per shot below.
+	// From weapons.md (refire, range, ammo per shot); preference and band are bot tuning.
+	// id, name, preference, near, far, speed, refire, melee, splash, ammo type, aflags, held; ammo per shot below.
+	// Twister reaches 104 in a 45-degree cone, the Draco beam about 520 (drooping 125), Galaxion's vortex
+	// (radius 192) opens at the aimed world surface: aflags 0x20 carries its own position and direction.
 	static const BotWeapon table[] = {
 	    {2, "Fists", .1f, 0, 85, 0, .16f, true, false, 0, 0},
 	    {3, "BeastClaws", .3f, 0, 90, 0, .2f, true, false, 0, 0},
@@ -117,6 +118,9 @@ const BotWeapon *bot_weapon(uint8_t id)
 	    {10, "Windblade", .85f, 250, 1200, 1024, .7f, false, true, 0x13, 0},
 	    {13, "SpiritLance", .9f, 200, 3000, 0, .1f, false, false, 0x14, 0},
 	    {14, "Stargaze", .95f, 0, 700, 0, 1.56f, false, false, 0x12, 0},
+	    {6, "Twister", .65f, 0, 95, 0, .1f, true, false, 0, 0, true},
+	    {11, "Draco", .92f, 0, 450, 0, .1f, false, false, 0x11, 0, true},
+	    {12, "Galaxion", .7f, 300, 1500, 0, 1.03f, false, true, 0x13, 0x20},
 	};
 	for (auto &w : table)
 		if (w.id == id)
@@ -133,6 +137,8 @@ int bot_ammo_per_shot(uint8_t id)
 	case 10: return 5;
 	case 13: return 80;
 	case 14: return 80;
+	case 11: return 12;
+	case 12: return 80;
 	default: return 0;
 	}
 }

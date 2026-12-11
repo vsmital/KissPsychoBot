@@ -195,6 +195,12 @@ bool read_world(std::span<const std::uint8_t> bytes, World &world, std::string &
             else if (type == 1 && name == "Pos" && n == 12) {
                 o.pos = r.vec();
                 o.has_pos = true;
+            } else if (type == 5 && name == "solid" && n >= 1)
+                o.solid = r.u8() != 0;
+            else if (type == 3 && name == "scale" && n == 4) {
+                float f = r.f32();
+                if (f > 0 && f < 100)
+                    o.scale = f;
             }
             r.p = at;
             r.skip(n);

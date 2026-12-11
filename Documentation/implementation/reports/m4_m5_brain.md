@@ -29,8 +29,20 @@ Weapons fired: Thornblade, Scourge, ZeroCannon, MagmaCannon (from the inventory 
 2. PM01 has bottomless pits: 12 self-kills in 150 s from strafing and backing off; a standing bot no longer steps where no floor lies within 500 units (drop and jump links exempt). The first probe started at foot level and found no floor on flat ground, freezing bots (Ace stood 2 minutes): it now starts 4 units up and only applies when the probe finds floor under the bot itself.
 3. Bots stood still facing an enemy out of reach or on another level: they now chase along the graph (replanning once a second) and fire when the enemy comes into reach. Kills in 5 minutes: 3 before, 147 after.
 
+## Open points worked (2026-12-11)
+
+| Point | Result |
+|---|---|
+| Pitch | Mapped ([movement.md](../../engine/movement.md)): radians, negative = up; the bot sends its view pitch and eye position. Ranged shots never used it (they take the `0x31` vector); melee, Twister and Draco do. |
+| All ten maps | 3-minute 4-bot matches: 39..102 kills per map, no self-kill, no STUCK report. PM08 had 5 kills: all four bots stood with no route (no report existed for that); after the no-route fallbacks 32 kills, no IDLE report. |
+| Characters | Bots take characters 0..3 by slot; inventories confirm each character's melee weapon. |
+| Held weapons, Galaxion | 8 bots, PM07 (the only map with Draco, Galaxion, SpiritLance, Stargaze pickups), 5 minutes: Twister started 146 times, Draco 31, Galaxion fired, Stargaze and SpiritLance fired; every weapon id 3..14 used. Twister characters score lowest (10, 18 frags against 34..55). |
+| Solid models | PM07 bots were stuck 10..30 s against a solid trash can (`CModel`) holding a Rage Orb: links into solid models are now blocked (PM07: 3 models, 32 links); no STUCK report after. |
+| Graph cache | PM08 loads in 0.03 s instead of 7.5 s. |
+| Client view | `run-pair.ps1` with 4 bots and `capture-client.ps1`: the joining client's kill feed shows bot names and bot-on-bot kills, and a bot killed the human. The bots' models were not seen (the human lay dead: nothing pressed fire to respawn). |
+
 ## Open
 
-- Pitch sign in `MID_PLAYER_UPDATE` (bots aim level; vertical hits come from the weapon's spread and splash).
-- Held weapons (Twister, Draco), Galaxion, grapple, armour pieces' value by kind.
-- Only PM01 tested for M4/M5; a client-side look at the bots (`run-pair.ps1`).
+- Grapple points and water; the real size of solid models.
+- Twister play; how the bots look in a client (needs a human or scripted respawn).
+- Galaxion's effect on hits is not measured (shots are sent and ammo drops).

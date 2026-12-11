@@ -69,6 +69,20 @@ Server `0xf0030` writes 7 floats of the player (+0xa0..+0xb8) and the object's f
 | flags 0x10 | crouched (MM+0x1d0) |
 | flags 0x20 | on ground (MM+0x54, from step 7) |
 
+## View angles (`MID_PLAYER_UPDATE` 0x11)
+
+Client `0xc8650` (once per frame) sends float 1 = pitch, float 2 = yaw, then the compressed camera position (`0xcd8f0`, shell +0x64). Server `0xeef90` stores them as player +0xf8 (pitch), +0xfc (yaw), +0x104 (position), builds +0x110 = Euler(pitch, yaw, 0) and sets the object rotation to Euler(0, yaw, 0).
+
+| Rule | Value | Evidence |
+|---|---|---|
+| Order | pitch first, yaw second | `0xc876f` writes `[0x1d8a08]`, `0xc8780` `[0x1d8a04]`; `0xe4d50` copies those; `0xc86a8` `CDE+0x98` Euler(0, `[0x1d8a04]`, 0) = yaw-only rotation |
+| Units | radians | yaw wrapped with 2π (`0xe4c97`·`0xfde10` = 1/2π, `0xfde08` = 2π); pitch clamp 1.5508 (`0x1007b0`, write `0x3fc6807f` at `0xe4ce2`); server `0xf27b0` packs yaw (yaw+π) mod 2π ·255/2π, `0xf2770` pitch ·127/(π/2) (`0x11f03c` = 80.85) |
+| Sign | **negative = look up, positive = look down** | `0xbaa80`: LookUp (cmd 22) → bit 0x4000, LookDown (23) → 0x8000; `0xe4c19`: 0x4000 subtracts 1.5708·dt from the pitch delta, `0xe4c30`: 0x8000 adds it |
+| Range | ±1.5508 (≈ ±88.9°) on the client when byte `0x1247d4` == 1 (set by `0xe4810`), else wrapped mod 2π | `0xe4ce2` writes `0x3fc6807f`, `0xe4d03` `0xbfc6807f`; `0xe4d11` wrap; the server does not clamp |
+| Yaw | LithTech: 0 = +Z; Left (cmd 20, bit 0x20) decreases yaw | `0xe4aac` `fchs` for 0x20 |
+
+Server readers: +0xf8/+0xfc only by `UpdateAnimFlags` `0xf2840` (model user flags) and the save writer near `0xf5e7b`; +0x104/+0x110 by the melee swings (`0x543b0` BeastClaws, `0x5a260` Punisher, `0x5e480` Thornblade), Twister `0x5f2a0`, the Draco beam `0x55240`, and the single-player crosshair trace `0xf5590`. Ranged shots do not read them ([weapons.md](weapons.md)).
+
 ## Fall damage (server `0xf2990`)
 
 | Transition of 0x20 (old = player +0x138) | Server action |

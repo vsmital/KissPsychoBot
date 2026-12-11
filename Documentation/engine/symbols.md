@@ -272,6 +272,10 @@ From [movement.md](movement.md).
 | `CMoveMgr::SendPosition` | cshell.dll | `0xbcb80` | `MID_PLAYER_POSITION` writer |
 | `GetObjectFlagBits(hObj)` | cshell.dll | `0xdab60` | 0x2000→1, 0x200000→2, client flag 1→4 |
 | `CMoveMgr::OnPhysicsUpdate(msg)` | cshell.dll | `0xbd870` | reads flags 1/4/8/0x10/0x40/0x80 |
+| `g_fViewYaw`, `g_fViewPitch` (radians; pitch + = down) | cshell.dll | `0x1d8a04`, `0x1d8a08` | `0xe4d50` copies both; clamp ±1.5508 at `0xe4ce2`/`0xe4d03` | candidate |
+| `UpdateViewAngles()` | cshell.dll | `0xe4840` | mouse/joystick `AxisYaw`/`AxisPitch`, LookUp bit 0x4000 → pitch −, LookDown 0x8000 → + | candidate |
+| `SendPlayerUpdate()` → MID 0x11 | cshell.dll | `0xc8650` | `push 0x11` at `0xc8729`; word flags, float pitch, float yaw, CompPos, byte | candidate |
+| `PackPitch(pitch, uflags*)` / `PackYaw(yaw, uflags*)` | object.lto | `0xf2770` / `0xf27b0` | pitch·80.85 → byte 0; (yaw+π) mod 2π ·40.58 → byte 1 | candidate |
 | `CMoveMgr::CreateObject(model, skin)` | cshell.dll | `0xbd230` | OT_MODEL, flags `0xe208a` (\|4 in MP) |
 | `CMoveMgr::UpdateContainers` | cshell.dll | `0xbb950` | |
 | PhysicsLT (KPC) slots | both | vt+0x10 GetVelocity, +0x14 SetVelocity, +0x2c SetObjectDims(h,min,max,flags), +0x40 MoveObject(h,pos,teleport), +0x44 GetStandingOn, +0x4c GetGlobalForce, +0x50 SetGlobalForce, +0x5c UpdateMovement | call sites above |
@@ -302,6 +306,12 @@ From [weapons.md](weapons.md); all candidate.
 | Item table | `0x141e40` | 0x20 per id: name, model, skin, sound |
 | Free-ammo flag | `0x156784` | byte; bypasses ammo checks |
 | OnMessage `0x2c`/`0x2d`/`0x32`/`0x31` cases | `0xfe526`/`0xfe582`/`0xfe5d6`/`0xfe60e` | jump table `0xfef0c`, index `0xfef80` |
+| `CDraco::Fire` / `StopAttack` / `Update` | `0x55120` / `0x55160` / `0x55180` | Fire ignores FireInfo after base checks |
+| `CreateDracoBeam(player)` | `0x553d0` | class `dracoFlameFx_t` (`0x131670`), beam +0x58 player, +0x5c weapon, +0x60 source |
+| `CDracoBeam` vtable / update / build / damage | `0x11a8fc` / `0x555a0` / `0x55710` / `0x55a90` | source `weapon+0x78` vt+0 `0x55240` returns player +0x104, +0x110 |
+| `CTwister::Fire` / `Update` / `DamageCone(dt)` | `0x5f1b0` / `0x5f200` / `0x5f2a0` | sphere at player +0x104, radius `0x1333e8` (DamageRange), max `0x1333ec` (MaxDamageList), loader `0x5f070` |
+| `GetForward(rot*, out*)` | `0x53850` | `SDE+0xd0(rot, up, right, out)` |
+| `RotationVectors(rot; fwd, up, right)` | `0x53820` | `__thiscall`, reorders to `SDE+0xd0(rot, a2, a3, a1)` |
 
 ## Pickup items (object.lto)
 

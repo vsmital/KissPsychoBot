@@ -30,6 +30,8 @@ Runtime tests run against the real game through `build/kpcbot-launch.exe` (from 
 
 `%LOCALAPPDATA%\kpcbot\kpcbot.ini`, optional: `skill=1..5` (default 3), `teams=2..4` (teams bots fill), `N.field=value` overrides a skill level's field (`reaction`, `aim_error`, `turn_rate`, `fire_cone`, `vision`, `awareness`, `agility`). A line that does not parse makes the whole file ignored (logged).
 
+Navigation graphs are cached in `%LOCALAPPDATA%\kpcbot\nav\` (delete the folder to force a rebuild). Log words to search: `STUCK` (no new route node for 10 s), `IDLE` (no route at all).
+
 ## Test switches (environment variables of the game process)
 
 | Variable | Effect |

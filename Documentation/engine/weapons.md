@@ -32,7 +32,7 @@ Ammo items: 0x11 `MagmaAmmo` (fire), 0x12 `WaterAmmo`, 0x13 `AirAmmo`, 0x14 `Ear
 | 3 | BeastClaws (char 1) | `0x155ba0` | none | 0 | 0 | 0.2 | 24-36 | melee swing over 10×0.01 s, 100; alternates sides | `0x542f0` |
 | 4 | Punisher (char 3) | `0x156128` | none | 0 | 0 | 0.657 | 140-180 | melee swing, 128 | `0x5a1d0` |
 | 5 | Thornblade (char 0) | `0x156578` | none | 0 | 0 | 0.6 | 80-120 | melee swing, 112; aflags 0x01 = mirrored swing | `0x5e3c0` |
-| 6 | Twister (char 2) | `0x156680` | none | 0 | 0 | 0.1 | 30-90 /s | held: per-frame damage to ≤5 targets within 104 in a ~45° cone (dot ≥ 0.707) | `0x5f1b0` |
+| 6 | Twister (char 2) | `0x156680` | none | 0 | 0 | 0.1 | 30-90 /s | held: per-frame damage to ≤5 (`MaxDamageList`) targets within `DamageRange` 104 (×4 in containers 1, 2) in a ~45° cone (dot ≥ 0.707) of the view | `0x5f1b0` |
 | 7 | Scourge | `0x156230` | 0x14 | 3 (`0x1328bc`) | 40 | 0.657 | 50-100 | whip trace to 4000; with ≥3 ammo hits at any range and spends 3; without, hits only within 256 at ×0.1 | `0x5ae70` |
 | 8 | MagmaCannon | `0x156020` | 0x11 | 4 | 40 | 1.524 | 12-16 per pellet | hitscan shotgun: 20 pellets, ±3° spread, range 2000, pellets pass through | `0x590f0` |
 | 9 | ZeroCannon | `0x1568c0` | 0x12 | 1 | 40 | 0.09 | 10-20 | hitscan 2000, ricochets off world | `0x5cc80` → `0x625c0` |
@@ -54,6 +54,21 @@ Notes:
 - Sending faster than the refire time is harmless: extra messages are dropped.
 - Damage roll `0x53af0(min, max)` = `min + 0xd6af0((max-min)*0.5, 1.0)`; distribution open.
 
+## Shot direction
+
+| Weapon | Origin | Direction | Evidence |
+|---|---|---|---|
+| ZeroCannon 9, Windblade 10, Stargaze 14 | `0x31` origin (FireInfo +0) | `0x31` dir → FireInfo +0xc rotation → forward +0x1c | `0x5cc80` → `0x5fe90(player, info, 1)`; `0x625c0` traces origin + forward·2000 (`0x11aa98`); `0x60e90` copies FireInfo +0..+0x3c into the projectile; `0x5cf40` `lea [reg+0x1c]` |
+| Galaxion 12 | aflags 0x20 position (weapon +0x58) | aflags 0x20 dir (weapon +0x64) | `0x57082` |
+| MagmaCannon 8 | FireInfo origin | FireInfo rotation/vectors ± spread | `0x590f0`: `ebx` = FireInfo, uses +0, +0xc, +0x1c, +0x28, +0x34 |
+| SpiritLance 13, Scourge 7, Fists 2 | FireInfo origin | FireInfo forward | `0x5b9d0` reads info[0..2], [7..9]; `0x5aea0` `lea esi,[edi+0x1c]`; `0x56500` `lea ebx,[esi+0x1c]` |
+| aflags 0x80 | unchanged | rotation re-aimed at the target (base `0x5fcc0`) | `0x53800` AlignRotation → `SDE+0xd0` |
+| BeastClaws 3, Punisher 4, Thornblade 5 swings | player +0x104 | player +0x110 (from `0x11`) | `0x543f8`/`0x543fe`, `0x5a2a8`, `0x5e4c8` |
+| Twister 6 | player +0x104 | forward of player +0x110 | `0x5f354`, `0x5f377` → `0x53850` |
+| Draco 11 | player +0x104 | forward of player +0x110 | beam source `0x55240` (weapon+0x78 interface, vtable `0x11a8dc`) |
+
+Ranged shots ignore the player's pitch/yaw; held and melee weapons ignore the `0x31` vectors (`0x55120`, `0x5f1b0` only run base `Fire`). A bot aiming Draco, Twister or melee must send `0x11` with the aim (pitch, yaw) and the eye position. Sources of +0x104/+0x110: [movement.md](movement.md#view-angles-mid_player_update-0x11).
+
 ## Held weapons (Draco, Twister)
 
 | | Draco | Twister |
@@ -61,6 +76,8 @@ Notes:
 | Select (`0x2d`) | `0x550c0`: creates the beam object `0x553d0` | `0x5f160`: clears state |
 | `0x31` | `0x55120`: starts the beam `0x554e0` if idle, `+0x7c = 1` | `0x5f1b0`: `+0x78 = 1` |
 | While active | `Update` `0x55180` drains 12 ammo/s (accumulator `+0x88`) | `Update` `0x5f200` damages each frame via `0x5f2a0` |
+| Geometry | beam object `dracoFlameFx_t` (vtable `0x11a8fc`, update `0x555a0` every 0.1 s): `0x55710` rebuilds 25 segments from player +0x104 along forward of +0x110, each (sin(phase)·100+1000)/48 ≈ 18.8–22.9 long (≈ 520 total), segment k dropping 0.4167·k (≈ 125 total droop); phase += 1080°/s | sphere `FindObjectsTouchingSphere(player+0x104, 104)` (`0x5f3be`; ×4 when player +0x19c is container 1 or 2); target kept if no wall between (`0x53b20`) and dir·forward ≥ 0.707 (`0x11ab60`) |
+| Damage | `0x55a90`: traces merged segments (dot > 0.9848), damages the hit object with roll × elapsed s, direction = segment | roll × dt each, nearest 5 (`0x1333ec`), via `0x5ff50` |
 | `0x32` | `StopAttack` `0x55160`: stops the beam, `+0x7c = 0` | `0x5f1f0`: `+0x78 = 0` |
 | Deselect (`0x2c`) | `0x55090` → base, then `vt+0` cleanup | same |
 

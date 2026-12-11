@@ -19,6 +19,8 @@ struct WorldObject
     std::string class_name, name;
     DVector pos;
     bool has_pos = false;
+    bool solid = false; // bool property "solid" (CModel, CModelDeco)
+    float scale = 1;    // float property "scale"
 };
 struct World
 {

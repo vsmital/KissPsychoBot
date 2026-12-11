@@ -28,15 +28,23 @@
 
 ## Decisions from M4 and M5 (2026-12-11)
 
-- **Brain from OpenBlood2's maths, rebound to KPC data** (`brain.cpp`): skill table and ini, weapon scores by range band and ammo from the inventory list ([weapons.md](../engine/weapons.md)). Held weapons (Twister, Draco) and Galaxion are not used yet. A weapon is never fired beyond its reach.
-- **Sight is a clear line from eye to eye** in our own collision, within the skill's range and a 1.4 rad field (any direction once fighting). Pitch is sent as 0: its sign in `MID_PLAYER_UPDATE` is not mapped.
+- **Brain from OpenBlood2's maths, rebound to KPC data** (`brain.cpp`): skill table and ini, weapon scores by range band and ammo from the inventory list ([weapons.md](../engine/weapons.md)). A weapon is never fired beyond its reach. Held weapons (Draco, Twister): one `0x31` starts, `0x32` stops when the bot no longer wants to fire; Galaxion sends its aflags 0x20 vectors, aimed at the floor at the enemy's feet.
+- **Sight is a clear line from eye to eye** in our own collision, within the skill's range and a 1.4 rad field (any direction once fighting). `MID_PLAYER_UPDATE` carries the bot's view pitch (negative = up) and its eye as the camera position, which aim melee, Twister and Draco ([movement.md](../engine/movement.md)).
 - **An enemy out of reach is chased along the graph**, the same route following as roaming; in reach the bot keeps the weapon's distance band and strafes by agility.
 - **No step into a fall**: a standing bot does not move where no floor lies within 500 units below (fall damage starts at 510), unless it follows a graph drop or jump link.
 - **Teams**: the bot picks the emptiest of the first `teams` teams in the init message (the game assigns none); teammates are not enemies; with teamplay 2 (penalised team kills) a teammate within 60 units of the line of fire holds fire. Conquer has no objectives: bots prefer the frag leader (worth 3).
+
+## Decisions from the open points (2026-12-11)
+
+- **Characters by bot slot** (client data +0: 0, 1, 2, 3 in turn), so bots cover all four characters, their melee weapons and their character weapons; character weapon pickups are valued only for their character. Not configurable yet.
+- **Graph cache** in `%LOCALAPPDATA%\kpcbot\nav\<key>.nav`, the key being OpenBlood2's hash of every generator input (world triangles, agent, limits, generator version): a changed world or agent never reuses a stale file. A load takes 0.02-0.03 s instead of 1-8 s.
+- **Solid models block the graph**: `CModel`/`CModelDeco` with `solid` are not in the collision; links into nodes within 28 x scale + 20 units of one are blocked for routing, items on or beside one are skipped. The model's real size is not mapped.
+- **No route is reported** (`IDLE` in the log after 3 s, every 10 s) and resolved: a bot off the graph's cells takes the closest node in sight within 600 units, a bot in a small component roams inside it.
 
 ## Open questions
 
 1. Do the DM worlds carry AI `NodeLink`/`NodeVolume` objects that could seed navigation?
 2. What are KPC's three extra server shell callbacks (18 vs Blood 2's 15)?
 3. The engine's step height and terminal velocity (in `client.exe`, not `cshell.dll`); bots assume step 23 (half the body height) and fall at most 2000.
-4. Links the graph does not generate: `jackInBoxItem_t` (likely jump pads), `ringGrapple_t`/`hookGrapple_t`, water (`CWater`), and moving world models (doors, lifts).
+4. Links the graph does not generate: `ringGrapple_t`/`hookGrapple_t` (on 7 of 10 DM maps; the grapple is client-side movement driven by Scourge fire) and water (`CWater`, PM07). The DM maps have no doors or lifts.
+5. Twister characters (2) score lowest in matches (10..18 frags against 30..55 in 5 minutes): Twister's reach (104) or the bots' use of it.

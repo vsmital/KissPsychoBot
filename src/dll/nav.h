@@ -5,6 +5,7 @@
 #undef far
 #include "nav/navigation.h"
 #include <memory>
+#include <unordered_set>
 
 struct KpNav {
 	std::string world;
@@ -13,6 +14,10 @@ struct KpNav {
 	OpenBlood2::NavigationGraph graph;
 	OpenBlood2::NavigationAgent agent;
 	uint32_t largest = 0; // component id of the largest component
+	// Solid models (CModel, CModelDeco with "solid") are not in the collision: links into a node beside one
+	// are blocked, and items on or beside one are skipped.
+	std::unordered_set<uint32_t> solid_edges;
+	std::vector<bool> item_blocked; // by object index
 };
 
 // Player body (movement.md): box (-20,-46,-20)..(20,46,20) around the origin, crouched top +14.

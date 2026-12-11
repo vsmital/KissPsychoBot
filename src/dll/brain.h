@@ -35,6 +35,7 @@ struct BotWeapon {
 	bool melee, splash;
 	uint8_t ammo_type;    // 0: none needed
 	uint8_t aflags;       // MID_WEAPON_ATTACK flags the client's weapon sends
+	bool held;            // 0x31 starts, 0x32 stops (Draco, Twister); aimed by the view angles in 0x11
 };
 const BotWeapon *bot_weapon(uint8_t id);
 int bot_ammo_per_shot(uint8_t id);
