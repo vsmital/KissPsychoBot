@@ -337,6 +337,12 @@ From [weapons.md](weapons.md); all candidate.
 | `CWeapon::UseAmmo(n)` | `0x60130` | inventory `vt+4(ammoType, n)` |
 | `CWeapon::GetAmmo` | `0x60170` | `Count(data+4)` |
 | `CWeapon::FireProjectile(player, info, flag)` | `0x5fe90` | switch on id: 9 `0x625c0`, 10 `0x60e90`, 12 `0x57020`, 14 `0x5cf40` |
+| `Galaxion::FireVortex(player, info, flag)` | `0x57020` | creates the vortex, aim trace (flags 7, filter `0x102730` skips shooter, pierces non-world objects), base = world hit point, axis = normal, length ≤ `MaxVacuumDist`; candidate |
+| `galaxionProjectile_t` | ClassDef `0x131c00`, create `0x56ec0`, ctor `0x56f10`, vtable `0x11a9b4`, `Update` `0x57c80`, gather `0x57840` | +0x54 base, +0x60 normal, +0x6c length, +0x94/+0xa8/+0xbc timers, +0xd0 weapon, +0xd4 shooter HOBJECT, +0xd8 count, +0xdc 100 × 0x1c entries (hobj, class idx, vel, w), +0xbcc last time; candidate |
+| Galaxion settings | `0x131b48` VacuumTime 2.0, `0x131b4c` VacuumRadius 400, `0x131b50` MaxVacuumDist 1000, `0x131b54` StartDelayTime 1.0 (defaults; `0x56d00` reads `[Galaxion]`) | candidate |
+| Vortex class table | `0x131b58` | 14 × {class name, damage factor, pull factor}; CPlayerObj 1/1; candidate |
+| Trace filters | `0x102730` `hObj && hObj != userData`; `0x102770` (PhysicsLT `+0x48` test, then `SDE+0x2d8`) | candidate |
+| `Timer` helpers | `0xdd2a0` Start(t), `0xdd350` Tick(dt) → progress 0..1, `0xdd3e0` Tick → done, `0xdd420` Tick → still running | candidate |
 | `CWeapon::SendSelect` | `0x60190` | server → client `0x2c` |
 | Weapon vtables | Fists `0x11a984`, Claws `0x11a8c0`, Punisher `0x11aa4c`, Thorn `0x11ab30`, Twister `0x11ab48`, Scourge `0x11aa64`, Magma `0x11aa30`, Zero `0x11ac04`, Windblade `0x11ab7c`, Draco `0x11a8e0`, Galaxion `0x11a99c`, Lance `0x11aa7c`, Stargaze `0x11aa9c` | slots `+4` Deselect, `+8` Select, `+0xc` Fire, `+0x10` StopAttack, `+0x14` Update |
 | `CInventory::Find(id)` | `0xdd170` | node or 0 |

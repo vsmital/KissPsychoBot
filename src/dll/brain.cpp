@@ -210,7 +210,7 @@ const BotWeapon *bot_weapon(uint8_t id)
 	    {14, "Stargaze", .95f, 0, 700, 0, 1.56f, false, false, 0x12, 0},
 	    {6, "Twister", .65f, 0, 110, 0, .1f, true, false, 0, 0, true}, // sphere 104 from the eye touching the body
 	    {11, "Draco", .92f, 0, 450, 0, .1f, false, false, 0x11, 0, true},
-	    {12, "Galaxion", .7f, 300, 1500, 0, 1.03f, false, true, 0x13, 0x20},
+	    {12, "Galaxion", .7f, 500, 1500, 0, 1.03f, false, true, 0x13, 0x20}, // vacuum pulls from 1000: the shooter too
 	};
 	for (auto &w : table)
 		if (w.id == id)
@@ -238,8 +238,11 @@ float bot_weapon_score(const BotWeapon &w, float distance)
 	if (distance > w.far_ * (w.melee ? 1.1f : 1.0f))
 		return 0; // `far_` is within the weapon's reach (weapons.md): beyond it shots are wasted
 	float s = w.preference;
-	if (distance < w.near_)
-		s *= w.splash ? .2f : .7f;
+	if (distance < w.near_) {
+		if (w.splash)
+			return 0; // splash and vortex weapons hurt the shooter inside `near_`
+		s *= .7f;
+	}
 	else if (distance > w.far_)
 		s *= .5f;
 	return s;

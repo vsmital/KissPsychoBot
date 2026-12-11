@@ -60,7 +60,23 @@ Tried and dropped: "arm first" (a bot holding only melee left enemies further th
 
 Done instead: characters are a setting. `characters = demon, starbearer` in the ini (names or 0..3, comma-separated, taken in turn by slot), `+bot_characters beastking,3` on the command line, `bot add <name> [skill] [character]`; default all four in turn. Bots now send their character's name (they sent "No Title"). Checked: ini demon,starbearer → characters 3,0,3,0 with spawn weapons Punisher and Thornblade; `bot add Kim 3 the celestial` → Twister; `wizard` refused; `+bot_characters beastking,3` → 1,3,1.
 
+## Galaxion (2026-12-11)
+
+A hit probe was added to the log: for each single shot (not held weapons) the target's health just before the shot, its lowest in the next 1.5 s (0 once dead) and the shooter's own lowest, one probe per bot at a time (`bots: '<bot>' probe <weapon> at <d> units: ...`). With more than two players other attackers count too; a 1v1 isolates the shooter. The game applies instant hits inside the attack message, so health read after `fire()` is already the result.
+
+| Run (`startultimate 1`: character weapon at spawn) | Celestial | Galaxion probes | Celestial suicides |
+|---|---|---|---|
+| 1v1 PM01, Celestial vs Demon, as before | 11 frags, 35 deaths | 25, 15 kills | 9 (7 with Galaxion in hand) |
+| Galaxion and Windblade not fired inside near; Galaxion near 300 → 500 | 17 / 30 | 18, 9 kills | 3 (Galaxion) |
+| same, second run (distances logged) | 7 / 40 | | 6, every one at 800-1200 units |
+| + shot swept first, fired only onto a floor near the enemy | 20 / 30 | 17, 15 kills | 0 Galaxion (1 with Twister in hand) |
+| 8 bots PM07 (4 Celestials), last version | 30-41 frags each | 41 | 0 |
+
+The Galaxion hits and kills (its vortex takes a full-health player to 0). Self-kills came from the vortex's shape ([weapons.md](../../engine/weapons.md), Galaxion vortex): the ray passes through players, so a shallow shot past the enemy's feet opened the vortex on a far wall, with its 1000-long cylinder pointing back at the shooter. A guess that bots were shooting at dead players was wrong (instant hits) and dropped.
+
+Seen in passing: with `startultimate 1`, Starbearer bots hit with the Stargaze in under half their probed shots (24/53, 18/46) and scored 10 and 2 frags against 30-99 for the others.
+
 ## Open
 
 - The real size of solid models.
-- Galaxion's effect on hits is not measured (shots are sent and ammo drops).
+- Stargaze use: under half the probed shots hit (seen with `startultimate 1`; Stargaze pickups are rare in normal play).

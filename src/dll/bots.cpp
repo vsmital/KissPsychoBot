@@ -74,6 +74,12 @@ struct Bot {
 	char name[32];
 	bool init_sent;
 	bool new_world;   // a world started and the engine has not put the bot in it yet
+	// Hit probe (diagnostic): a shot's target, its health and state then, read again 1.5 s later.
+	void *probe_target;
+	float probe_health, probe_min; // health at the shot; lowest since (0 once dead)
+	float probe_dist, probe_self;  // distance at the shot; the shooter's own lowest health since
+	double probe_at;
+	uint8_t probe_weapon;
 	// Navigation (route over the world's graph).
 	bool jump_wanted, teleport_flag;
 	std::vector<uint32_t> path;
@@ -1204,6 +1210,25 @@ void sense(Bot &b, const KpNav *nav, float dt)
 	}
 }
 
+// The Galaxion's ray passes through players and opens the vortex on the world surface it hits, as a
+// cylinder along the surface normal up to 1000 long and about 220 wide that pulls and hurts everyone in it,
+// the shooter included (weapons.md). Fire only when the ray, as aimed now, lands on a floor next to the
+// enemy and away from the bot: a wall hit would point the cylinder back at the shooter.
+bool galaxion_safe(const Bot &b, const KpNav *nav, Vec from)
+{
+	if (!nav)
+		return true;
+	float cp = cosf(b.view_pitch);
+	Vec to = {from.x + sinf(b.view_yaw) * cp * 4000, from.y + sinf(b.view_pitch) * 4000, from.z + cosf(b.view_yaw) * cp * 4000};
+	CollisionHit hit;
+	if (nav->collision.sweep(dv(from), dv(to), {1, 1, 1}, hit, 0.01, OpenBlood2::StartOverlap::Leave) !=
+	    CollisionQuery::Hit)
+		return false;
+	auto flat = [](double dx, double dz) { return sqrt(dx * dx + dz * dz); };
+	return hit.normal.y > .7 && flat(hit.point.x - b.enemy_pos.x, hit.point.z - b.enemy_pos.z) < 150 &&
+	       flat(hit.point.x - b.pos.x, hit.point.z - b.pos.z) > 500;
+}
+
 // Facing the visible enemy: turn toward it (with lead and noise), fire when on target and in range,
 // keep the weapon's distance band and strafe by agility.
 // Along the graph to the enemy's node; replans when the route ends or at most once a second as the
@@ -1250,7 +1275,7 @@ Vec fight(Bot &b, const KpNav *nav, const BotSkill &sk, float dt)
 	}
 	float aim_y = w && w->splash ? -30.0f : 10.0f;
 	if (w && w->id == 12)
-		aim_y = -60; // Galaxion: the floor at the enemy's feet
+		aim_y = -kBodyHalfY - 8; // Galaxion: the floor just under the enemy's feet
 	else if (w && w->id == 11)
 		aim_y += 125 * (flat / 520) * (flat / 520); // the Draco beam droops
 	Vec aim = {at.x - from.x, at.y + aim_y - from.y, at.z - from.z};
@@ -1297,14 +1322,25 @@ Vec fight(Bot &b, const KpNav *nav, const BotSkill &sk, float dt)
 			       b.view_pitch, field<float>(b.enemy, kHealth));
 		}
 	} else if (w && b.enemy_seen >= sk.reaction && err < body + sk.fire_cone && bot_weapon_score(*w, flat) > 0 &&
-	    b.fire_timer >= w->refire && !teammate_in_line(b, from, b.enemy_pos)) {
+	    b.fire_timer >= w->refire && !teammate_in_line(b, from, b.enemy_pos) &&
+	    (w->id != 12 || galaxion_safe(b, nav, from))) {
 		b.fire_timer = 0;
 		float cp = cosf(b.view_pitch);
+		float health = field<float>(b.enemy, kHealth); // before: the game applies an instant hit inside fire()
 		fire(b, from, {sinf(b.view_yaw) * cp, sinf(b.view_pitch), cosf(b.view_yaw) * cp}, w->aflags);
+		if (!b.probe_target) {
+			b.probe_target = b.enemy;
+			b.probe_health = health;
+			b.probe_dist = sqrtf(flat * flat + (b.enemy_pos.y - b.pos.y) * (b.enemy_pos.y - b.pos.y));
+			b.probe_self = field<float>(b.player, kHealth);
+			b.probe_min = field<uint32_t>(b.enemy, kPlayerState) != kAlive ? 0 : field<float>(b.enemy, kHealth);
+			b.probe_at = g_time + 1.5;
+			b.probe_weapon = w->id;
+		}
 		if (++b.shots % 20 == 1 || std::exchange(b.first_shot, false))
 			kp_log("bots: '%s' fires %s at %.0f units (%u shots); target health %.0f, ammo %d, aim error %.3f, "
 			       "pitch %.3f",
-			       b.name, w->name, flat, b.shots, field<float>(b.enemy, kHealth),
+			       b.name, w->name, flat, b.shots, health,
 			       w->ammo_type ? inv_count(b.player, w->ammo_type) : -1, err, b.view_pitch);
 	}
 	// Out of the weapon's reach: run to the enemy along the graph (still aiming and firing when in range).
@@ -1375,6 +1411,17 @@ void move(Bot &b, float dt)
 			log_inventory(b);
 			b.weapon = 0; // respawned: choose again
 			b.item_goal = -1;
+		}
+	}
+	if (b.probe_target) {
+		float h = field<uint32_t>(b.probe_target, kPlayerState) != kAlive ? 0 : field<float>(b.probe_target, kHealth);
+		b.probe_min = std::min(b.probe_min, h);
+		b.probe_self = std::min(b.probe_self, pstate != kAlive ? 0.0f : field<float>(b.player, kHealth));
+		if (g_time >= b.probe_at) {
+			const BotWeapon *pw = bot_weapon(b.probe_weapon);
+			kp_log("bots: '%s' probe %s at %.0f units: target health %.0f -> lowest %.0f, own lowest %.0f", b.name,
+			       pw ? pw->name : "?", b.probe_dist, b.probe_health, b.probe_min, b.probe_self);
+			b.probe_target = nullptr;
 		}
 	}
 	int frags = field<int>(b.player, kFrags);

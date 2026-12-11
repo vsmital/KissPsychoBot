@@ -38,7 +38,7 @@ Ammo items: 0x11 `MagmaAmmo` (fire), 0x12 `WaterAmmo`, 0x13 `AirAmmo`, 0x14 `Ear
 | 9 | ZeroCannon | `0x1568c0` | 0x12 | 1 | 40 | 0.09 | 10-20 | hitscan 2000, ricochets off world | `0x5cc80` → `0x625c0` |
 | 10 | Windblade | `0x1567b8` | 0x13 | 5 | 40 | 0.69 | direct 200-300; splash 2-192 r 200; push r 320 | projectile 1024 u/s (constant) | `0x60a80` → `0x60e90` |
 | 11 | Draco (char 3) | `0x155cd8` | 0x11 | 12 /s | 200 | 0.1 | 600-1200 /s | held beam (object made on Select) | `0x55120` |
-| 12 | Galaxion (char 2) | `0x155f18` | 0x13 | 80 | 200 | 1.023 | 140-280 | vortex at the aimed world surface (ray ≤4000): 0.2 s delay, 1.0 s vacuum, r 192 | `0x5cc80` → `0x57020` |
+| 12 | Galaxion (char 2) | `0x155f18` | 0x13 | 80 | 200 | 1.023 | 140-280 | vortex on the first world surface along the aim (passes through objects), axis = surface normal: 0.2 s delay, 1.0 s vacuum, r 192 (+ target width), length ≤ 1000; hurts the shooter at ×0.5 ([below](#galaxion-vortex)) | `0x5cc80` → `0x57020` |
 | 13 | SpiritLance (char 1) | `0x156338` | 0x14 | 80 (`DeathmatchAmmoPerShot`) | 200 | 0.1 | 100-250 (DM) | hitscan line ≤4000, hits every object within 32 of it; reflects | `0x5b990` → `0x5b9d0` |
 | 14 | Stargaze (char 0) | `0x156470` | 0x12 | 80 | 200 | 1.557 | 800 near → 100 at 2000 | cone effect object from origin/dir | `0x5cc80` → `0x5cf40` |
 
@@ -68,6 +68,28 @@ Notes:
 | Draco 11 | player +0x104 | forward of player +0x110 | beam source `0x55240` (weapon+0x78 interface, vtable `0x11a8dc`) |
 
 Ranged shots ignore the player's pitch/yaw; held and melee weapons ignore the `0x31` vectors (`0x55120`, `0x5f1b0` only run base `Fire`). A bot aiming Draco, Twister or melee must send `0x11` with the aim (pitch, yaw) and the eye position. Sources of +0x104/+0x110: [movement.md](movement.md#view-angles-mid_player_update-0x11).
+
+## Galaxion vortex
+
+All candidate (static, 2026-12-11). Observed in runs the same day ([report](../implementation/reports/m4_m5_brain.md#galaxion-2026-12-11)): the vortex takes a full-health player to 0, and it kills its own shooter, counted as a suicide (frag -1), when a shallow shot opens it on a wall facing the shooter; shots landing on a floor near the target, at least 500 away from the shooter, never did. `0x57020(player, FireInfo, 1)` from `0x5fe90`; vortex class `galaxionProjectile_t` (ClassDef `0x131c00`, size 0xbd0, vtable `0x11a9b4`, `Update` = slot 5 `0x57c80`).
+
+| Step | What happens | Evidence |
+|---|---|---|
+| Create | `0x56ec0` creates the object before any trace (default create struct, no position set) | `0x57057`, `0x57070`; `SDE+0x18` |
+| Aim trace | from current weapon (`player+0x58`) `+0x58` along `+0x64`, segment 4000 (`0x11aa28`); `IntersectSegment` flags 7 (objects, ignore non-solid, hpoly), filter `0x102730` = `hObj != userData`, userData = shooter `player+8`: **shooter excluded** | `0x57082`..`0x571a9` |
+| Pierce | a hit on any object but `GetWorldObject` (`SDE+0x84`) restarts a fresh 4000 segment from the hit point: players, crates and doors never stop the ray | `0x572c3`..`0x57308` |
+| Abort | miss (fraction 1.0) or hit poly texture flags `& 0x8000` (`SDE+0x124`): object removed, no vortex, ammo already spent | `0x57329`..`0x57348`, `0x57816` |
+| Base and axis | `+0x54` = world hit point exactly (no pull-back), `+0x60` = hit plane normal | `0x5734e`..`0x57388` |
+| Length | trace from the hit point along the normal × `MaxVacuumDist` (`0x131b50`, 1000; not in the data file), filter `0x102770`, same pierce loop; `+0x6c` = distance to the world, capped at 1000 | `0x5738b`..`0x57641` |
+| Owner | `+0xd0` = weapon, `+0xd4` = shooter HOBJECT (`0x53a80`); SFX 0x40/5 with FireInfo origin, base, normal, length | `0x57644`..`0x577f5` |
+| Timers | `+0x94` delay and `+0xa8` first gather = `StartDelayTime` (0.2), `+0xbc` = `VacuumTime` (1.0, ticks only after the delay); update every 0.1 s (`SDE+0x1c4`); removed when `+0xbc` completes (≈1.2 s after the shot) | `0x57674`..`0x576a4`, `0x57c80` |
+| Gather `0x57840` | at 0.2 s, then every 0.75 s: `FindObjectsTouchingSphere(base, length)` (`SDE+0xac`); keeps objects of a class in table `0x131b58` with t = (pos−base)·normal / length in [0, 1], distance to the axis ≤ `VacuumRadius` (192) + w (w = mean x/z box width from `SDE+0x104`), and no wall between base and object (`0x53b20`); max 100. **No owner check** | `0x57864`..`0x57b8c` |
+| Pull | each update toward the axis plus along the normal and a swirl (tangents `+0x7c`, `+0x88`); players via `0xeef50`, others via physics `SetVelocity`; × class pull factor; dropped when off the axis segment or farther than cos(t·67.5°)·w + 192 | `0x57d81`..`0x58722` |
+| Damage | each update (0.1 s): roll `0x53ad0` (140–280) × class damage factor; **×0.5 (`0x117214`) when the victim is the shooter**; `0x5ff50` with attacker = shooter at DamageInfo +0x1c/+0x20, flags 0x20: a self-kill is a suicide | `0x5874a`..`0x5888b` |
+
+Class table `0x131b58` (name, damage factor, pull factor): CLeveleffectBatwing 1/0, CPlayerObj 1/1, CBaseMonster 1/1, CCrate 1/1, CBarrel 1/1, CWindow 1/0, jackInTheBox_t 0/1, CSpawner 1/0, CStargrave 1/0, CBossCharacter 1/0, CRechargeStation 1/0, CEyeTurret 1/0, CNightmareFetus 0.25/0, CNightmareSpider 0.5/0.
+
+The vortex is a cylinder standing on the hit surface along its normal. On a floor the axis is vertical and catches only players within ~192 + w horizontally. On a wall (a ray that passes over or through the target and reaches a wall, a step riser or a ledge) the axis is horizontal, points back along the wall normal and reaches up to 1000: a shooter in front of that wall within 1000 units and ~200 of the axis is caught and takes 70–140 per 0.1 s. Open: exact pull magnitudes; `0x5ff50` element/artifact multipliers on self-damage.
 
 ## Held weapons (Draco, Twister)
 
