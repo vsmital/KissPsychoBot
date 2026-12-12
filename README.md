@@ -88,6 +88,7 @@ Bots build a navigation graph per level the first time it is played (a second or
   ```
   rangebind "##mouse" "##z-axis" -1000.000000 -0.010000 "NextWeapon" 0.010000 1000.000000 "PrevWeapon"
   ```
+- Distorted menus with the Win10 patch: play fullscreen. Set `"Windowed" "0"` in `autoexec.cfg` and in your profile (`profiles\<name>.cfg`) with the game closed. Windowed mode through the patch's DDrawCompat 0.3.2 garbles the menu; fullscreen does not (seen by a user, 2026-12-12).
 - Smoother picture on a 60 Hz screen: type `MaxFPS 62` in the game console (the game keeps it). With the usual `MaxFPS 60` the game runs at about 57 fps, so a frame repeats about 3 times a second. Do not use 0 (no limit): the Win10 patch warns that very high frame rates break the game.
 
 Documentation for developers: [Documentation/readme.md](Documentation/readme.md), [roadmap](Documentation/roadmap.md). Licence: MIT ([LICENSE](LICENSE)), third-party parts in [NOTICE.md](NOTICE.md).
