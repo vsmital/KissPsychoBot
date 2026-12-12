@@ -84,5 +84,6 @@ Bots build a navigation graph per level the first time it is played (a second or
 - Bots are best on a LAN or for practice; use `-nogamespy` so the dedicated server is not listed publicly.
 - Uninstall: delete the folder and `%LOCALAPPDATA%\kpcbot`.
 - Problems: `%LOCALAPPDATA%\kpcbot\kpcbot.log`.
+- Smoother picture on a 60 Hz screen: type `MaxFPS 62` in the game console (the game keeps it). With the usual `MaxFPS 60` the game runs at about 57 fps, so a frame repeats about 3 times a second. Do not use 0 (no limit): the Win10 patch warns that very high frame rates break the game.
 
 Documentation for developers: [Documentation/readme.md](Documentation/readme.md), [roadmap](Documentation/roadmap.md). Licence: MIT ([LICENSE](LICENSE)), third-party parts in [NOTICE.md](NOTICE.md).

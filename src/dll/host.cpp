@@ -4,6 +4,9 @@
 // "Scripted host without the screen"). Settings come from +c_Var on the command line.
 #include "dll/kpcbot.h"
 
+#include <algorithm>
+#include <vector>
+
 #include <psapi.h>
 #include <stdlib.h>
 #include <string.h>
@@ -177,8 +180,60 @@ void run_exec(void *shell)
 	reinterpret_cast<void(__fastcall *)(void *, void *, const char *)>((*static_cast<void ***>(console))[kRun / 4])(console, nullptr, line);
 }
 
+// Test only (KPCBOT_FRAMES=1): every 5 s, frame intervals (between Update calls) and the time inside the
+// shell's Update, which draws the frame and flips it.
+struct FrameStats {
+	std::vector<double> gaps, inside;
+	LARGE_INTEGER last{}, window{};
+	double freq = 0;
+};
+
+void frame_report(FrameStats &f, int state)
+{
+	auto pct = [](std::vector<double> v, double p) {
+		std::sort(v.begin(), v.end());
+		return v.empty() ? 0.0 : v[static_cast<size_t>(p * (v.size() - 1))];
+	};
+	double sum = 0;
+	unsigned over33 = 0, over50 = 0, over100 = 0;
+	for (double g : f.gaps) {
+		sum += g;
+		over33 += g > 33.4;
+		over50 += g > 50;
+		over100 += g > 100;
+	}
+	double in = 0;
+	for (double v : f.inside)
+		in += v;
+	size_t n = f.gaps.size();
+	kp_log("frames: state %d, %zu frames, %.1f fps; gap median %.1f, 95%% %.1f, 99%% %.1f, max %.1f ms; over 33 ms %u, "
+	       "50 ms %u, 100 ms %u; in Update %.1f ms on average (95%% %.1f, max %.1f)",
+	       state, n, n ? 1000.0 * n / sum : 0.0, pct(f.gaps, .5), pct(f.gaps, .95), pct(f.gaps, .99),
+	       pct(f.gaps, 1), over33, over50, over100, n ? in / n : 0.0, pct(f.inside, .95), pct(f.inside, 1));
+	f.gaps.clear();
+	f.inside.clear();
+}
+
 void __fastcall kp_client_update(void *shell, void *edx)
 {
+	static bool timing = GetEnvironmentVariableA("KPCBOT_FRAMES", nullptr, 0) != 0;
+	static FrameStats fs;
+	LARGE_INTEGER t0{};
+	if (timing) {
+		QueryPerformanceCounter(&t0);
+		if (!fs.freq) {
+			LARGE_INTEGER f;
+			QueryPerformanceFrequency(&f);
+			fs.freq = f.QuadPart / 1000.0;
+			fs.window = t0;
+		} else
+			fs.gaps.push_back((t0.QuadPart - fs.last.QuadPart) / fs.freq);
+		fs.last = t0;
+		if ((t0.QuadPart - fs.window.QuadPart) / fs.freq >= 5000) {
+			frame_report(fs, field<int>(shell, kState));
+			fs.window = t0;
+		}
+	}
 	run_exec(shell);
 	static bool registered;
 	if (!registered) {
@@ -197,6 +252,11 @@ void __fastcall kp_client_update(void *shell, void *edx)
 		g_world[0] = 0;
 	}
 	g_update(shell, edx);
+	if (timing) {
+		LARGE_INTEGER t1;
+		QueryPerformanceCounter(&t1);
+		fs.inside.push_back((t1.QuadPart - t0.QuadPart) / fs.freq);
+	}
 }
 // Logs an access violation with module+rva of the fault and of stack words that point into code.
 LONG CALLBACK crash_log(EXCEPTION_POINTERS *e)

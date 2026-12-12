@@ -60,6 +60,7 @@ Build kpc-3a03f879 ([binary.md](binary.md)). RVAs per module; add the module's l
 
 | Name | Module | RVA | Evidence | Status |
 |---|---|---|---|---|
+| Frame limiter (`MaxFPS`) | `client.exe` | `0x13570`, value `0xab640` | [dedicated.md](dedicated.md#clientexe); setting `MaxFPS` at the console changed the measured rate | confirmed (run 2026-12-12) |
 | `main` | `Dedicated.exe` | `0x1ca0` | Banner, server.dll load, "Ready.", main loop | candidate |
 | `ParseCommandLine(argc, argv)` | `Dedicated.exe` | `0x1a30` | `-exec`, `+gamespy_port`, `+variables` | candidate |
 | `RegisterCommands` | `Dedicated.exe` | `0x17f0` | `AddCommand` for every built-in | candidate |

@@ -59,6 +59,10 @@ The user reported, with release v0.1.2, that bots run but never play an attack. 
 The user found bot matches choppy. `KPCBOT_PROFILE` on an in-game host, PM02, 4 bots (skill 1): about 57 server updates a second with and without bots; kpcbot 8 ms per second (worst tick 2 ms), the game's server Update 0.2 ms per second. Dedicated, PM02, 4 bots: kpcbot 14 ms per second (physics 7, fight 1.6, roam 1.2, position messages 1.7, A* 0.3; worst tick 1.5 ms). So kpcbot does not cost frame rate.
 
 What did look choppy by the numbers: bots sent their view angles (`MID_PLAYER_UPDATE`, which turns the body) every 0.08 s, a client every frame. Now with every position message (30 Hz). Same match, temporary log: yaw per message 0.04 rad on average, at most 0.08-0.18, where the old rate gave 0.07-0.12 on average and up to 0.26. Not yet judged on screen.
+
+## Frame pacing (2026-12-12)
+
+The user found the whole game choppy (and the menu distorted). `KPCBOT_FRAMES` on an in-game host, PM02, the user's settings (windowed 1920, DDrawCompat 0.3.2 from the Win10 patch), display 60 Hz: 57 fps with and without bots, frame gaps 17-19 ms, at most 2 over 50 ms a minute. Cause: the engine's `MaxFPS 60` limiter overshoots ([dedicated.md](../../engine/dedicated.md#clientexe)), so on a 60 Hz display a frame repeats about 3 times a second. `MaxFPS 62` gave 60.0 fps with the same steady gaps. Menu distortion not examined.
 ## Release
 
 - The launcher finds the game by `--game`, `KPCBOT_GAME`, its own folder, then the uninstall entry `Kiss - Psycho Circus` (`InstallLocation`, else the folder of `UninstallString`); no built-in path. Starting psycho.exe it passes its arguments to the DLL as `KPCBOT_ARGS`, so `+bots` reaches client.exe.

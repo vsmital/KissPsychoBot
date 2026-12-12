@@ -21,6 +21,7 @@ The engine's TCP driver (`server.dll` `0x2dd0e` `TCPDriver::HostSession`; the sa
 - `client.exe` contains its own server (no `server.dll`): it loads `object.lto` itself through its `GetProcAddress` import, with the same `Get%sFunctions` scheme.
 - `+runworld <world>` (read by `cshell.dll` at start-up, `0xc7ac9`) starts the world on the built-in server straight away, as single player (see below). A non-empty `+host` only makes the start-up return without starting anything; `+connect <addr>` joins (`0xc71d0`).
 - The game rewrites `autoexec.cfg` in its folder on exit, keeping `+` variables given on the command line.
+- Frame limiter `0x13570(frame ticks)`: if console variable `MaxFPS` (float `0xab640`, table entry `0xa20b8`) is not 0, it is clamped to 10..200 and the frame is padded to 1/`MaxFPS` by 1 ms waits (`0x28660(1)`, not traced further; at most 500) until the wait exceeds what is left; it stops only once it overshoots. Observed 2026-12-12 (1.13 + Win10 patch, windowed, 60 Hz display, `KPCBOT_FRAMES`): `MaxFPS 60` gives 57 fps (frames 17-19 ms), 62 gives 60.0 fps, 64 about 60.5, 0 about 900 fps. Each frame's `Update` in `cshell.dll` took about 1 ms (drawing and flip included); vsync was not in effect.
 
 ## Hosting from client.exe (candidate, static analysis 2026-12-11)
 
