@@ -57,3 +57,23 @@ void kp_msg_trace(void *client, uint32_t id, void *reader, const std::function<v
 
 // dedicated.cpp: Dedicated.exe console command and test hook.
 void kp_dedicated_attach(HMODULE exe);
+
+// log.cpp, test only (KPCBOT_PROFILE=1): time spent per section, logged every 5 s from the shell Update.
+enum KpProfSection { kProfGame, kProfBots, kProfSense, kProfFight, kProfRoam, kProfPlan, kProfPhysics, kProfPosition, kProfUpdateMsg, kProfCount };
+bool kp_prof_on();
+void kp_prof_add(int section, double ms);
+void kp_prof_tick(); // ends one server tick
+struct KpProfScope {
+	int section;
+	LARGE_INTEGER t0;
+	explicit KpProfScope(int s) : section(s) { if (kp_prof_on()) QueryPerformanceCounter(&t0); }
+	~KpProfScope()
+	{
+		if (!kp_prof_on())
+			return;
+		LARGE_INTEGER t1, f;
+		QueryPerformanceCounter(&t1);
+		QueryPerformanceFrequency(&f);
+		kp_prof_add(section, (t1.QuadPart - t0.QuadPart) * 1000.0 / f.QuadPart);
+	}
+};

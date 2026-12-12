@@ -63,3 +63,54 @@ void kp_log_hex(const char *what, const void *p, size_t len)
 		kp_log("%s +%03zx: %-48s %s", what, off, hex, txt);
 	}
 }
+
+namespace
+{
+const char *const kProfNames[kProfCount] = {"game Update", "kpcbot total", "sense", "fight", "roam", "plan (A*)",
+                                            "physics", "position msg", "update msg"};
+double g_prof_sum[kProfCount], g_prof_max[kProfCount], g_prof_tick[kProfCount], g_prof_tick_max[kProfCount];
+unsigned g_prof_calls[kProfCount], g_prof_ticks;
+DWORD g_prof_start;
+}
+
+bool kp_prof_on()
+{
+	static bool on = GetEnvironmentVariableA("KPCBOT_PROFILE", nullptr, 0) != 0;
+	return on;
+}
+
+void kp_prof_add(int s, double ms)
+{
+	g_prof_sum[s] += ms;
+	g_prof_tick[s] += ms;
+	++g_prof_calls[s];
+	if (ms > g_prof_max[s])
+		g_prof_max[s] = ms;
+}
+
+void kp_prof_tick()
+{
+	if (!kp_prof_on())
+		return;
+	++g_prof_ticks;
+	for (int s = 0; s < kProfCount; s++) {
+		if (g_prof_tick[s] > g_prof_tick_max[s])
+			g_prof_tick_max[s] = g_prof_tick[s];
+		g_prof_tick[s] = 0;
+	}
+	DWORD now = GetTickCount();
+	if (!g_prof_start)
+		g_prof_start = now;
+	if (now - g_prof_start < 5000)
+		return;
+	double secs = (now - g_prof_start) / 1000.0;
+	kp_log("profile: %u ticks in %.1f s", g_prof_ticks, secs);
+	for (int s = 0; s < kProfCount; s++)
+		if (g_prof_calls[s])
+			kp_log("profile: %-14s %7.1f ms/s, %6u calls, worst call %6.2f ms, worst tick %6.2f ms", kProfNames[s],
+			       g_prof_sum[s] / secs, g_prof_calls[s], g_prof_max[s], g_prof_tick_max[s]);
+	for (int s = 0; s < kProfCount; s++)
+		g_prof_sum[s] = g_prof_max[s] = g_prof_tick_max[s] = 0, g_prof_calls[s] = 0;
+	g_prof_ticks = 0;
+	g_prof_start = now;
+}

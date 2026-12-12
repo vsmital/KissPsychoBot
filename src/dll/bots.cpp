@@ -68,7 +68,7 @@ struct Bot {
 	Vec pos, vel;
 	uint8_t move_code;
 	bool on_ground, spawned, test_spot_done;
-	float yaw, send_timer, update_timer, log_timer, fire_timer;
+	float yaw, send_timer, log_timer, fire_timer;
 	float burst; // time left of a rapid-fire burst (Zero Cannon), as a player holds the trigger
 	uint32_t shots, last_pstate;
 	float dead_time;
@@ -523,6 +523,7 @@ bool floor_below(const KpNav &nav, Vec at)
 
 Vec physics(Bot &b, const KpNav *nav, Vec wish, float t)
 {
+	KpProfScope prof(kProfPhysics);
 	float k = (b.on_ground ? 10.0f : 2.5f) * t;
 	if (k > 1)
 		k = 1;
@@ -650,6 +651,7 @@ const std::unordered_set<uint32_t> *blocked_edges(Bot &b, const KpNav &nav)
 
 bool plan(Bot &b, const KpNav &nav, uint32_t goal = UINT32_MAX)
 {
+	KpProfScope prof(kProfPlan);
 	b.path.clear();
 	b.next = 0;
 	uint32_t from = start_node(nav, b.pos, b.avoid);
@@ -869,6 +871,7 @@ Vec grapple_step(Bot &b, const KpNav &nav, float t)
 
 Vec roam(Bot &b, const KpNav &nav, float dt)
 {
+	KpProfScope prof(kProfRoam);
 	if (b.next && b.next >= b.path.size() && b.item_goal >= 0 &&
 	    static_cast<size_t>(b.item_goal) < nav.data.objects.size()) {
 		// Reached the item's node: taken (or not there); expect it after its respawn time.
@@ -1521,9 +1524,13 @@ void move(Bot &b, float dt)
 	if (b.skill == 0)
 		b.skill = bot_settings().skill;
 	const BotSkill &sk = bot_settings().skills[b.skill - 1];
-	sense(b, nav.get(), dt);
+	{
+		KpProfScope p(kProfSense);
+		sense(b, nav.get(), dt);
+	}
 	b.hold_wanted = false;
 	if (b.enemy && b.enemy_visible && !b.grapple) {
+		KpProfScope p(kProfFight);
 		wish = fight(b, nav.get(), sk, dt);
 	} else if (b.enemy && nav && b.chase_time < 6) {
 		// Lost sight: run along the graph to where the enemy was last seen.
@@ -1583,7 +1590,10 @@ void move(Bot &b, float dt)
 	uint8_t flags = static_cast<uint8_t>(0x01 | (b.on_ground ? 0x20 : 0) | (b.teleport_flag ? 0x08 : 0));
 	b.teleport_flag = false;
 	kp_msg_put(&m, flags);
-	kp_msg_deliver(b.client, kPlayerPosition, &m);
+	{
+		KpProfScope p(kProfPosition);
+		kp_msg_deliver(b.client, kPlayerPosition, &m);
+	}
 	Vec got = object_pos(b.player);
 	float ex = got.x - want.x, ey = got.y - want.y, ez = got.z - want.z;
 	b.correction = {ex, ey, ez};
@@ -1606,11 +1616,10 @@ void move(Bot &b, float dt)
 		       b.name, got.x, got.y, got.z, b.vel.x, b.vel.y, b.vel.z, b.on_ground ? "ground" : "air", b.next,
 		       b.path.size(), b.goals, b.replans, b.stucks);
 	}
-	b.update_timer += t;
-	if (b.update_timer >= 0.08f) {
-		b.update_timer = 0;
-		send_update(b);
-	}
+	// View angles with every position (30 Hz; a client sends them every frame, movement.md): the server
+	// turns the body from them, so a slower rate shows a turning bot in jumps.
+	KpProfScope p(kProfUpdateMsg);
+	send_update(b);
 }
 } // namespace
 

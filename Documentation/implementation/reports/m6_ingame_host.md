@@ -53,6 +53,12 @@ Bots seen from a client slid over the floor without leg movement. Every earlier 
 ## Attack animation (2026-12-12)
 
 The user reported, with release v0.1.2, that bots run but never play an attack. The server picks the torso's Attack animation from the Fire command bit (players.md, body animation), and bots answered Fire only while dead. Fix: Fire is held 0.3 s from each shot and all through a held weapon's attack. 45 s match, 4 bots, PM01, temporary log: Fire answered 14.6 s, the server's bit set 14.7 s. Not yet watched on screen: captures from a spectating client showed the bots too rarely and too small to judge.
+
+## Choppy bot matches (2026-12-12)
+
+The user found bot matches choppy. `KPCBOT_PROFILE` on an in-game host, PM02, 4 bots (skill 1): about 57 server updates a second with and without bots; kpcbot 8 ms per second (worst tick 2 ms), the game's server Update 0.2 ms per second. Dedicated, PM02, 4 bots: kpcbot 14 ms per second (physics 7, fight 1.6, roam 1.2, position messages 1.7, A* 0.3; worst tick 1.5 ms). So kpcbot does not cost frame rate.
+
+What did look choppy by the numbers: bots sent their view angles (`MID_PLAYER_UPDATE`, which turns the body) every 0.08 s, a client every frame. Now with every position message (30 Hz). Same match, temporary log: yaw per message 0.04 rad on average, at most 0.08-0.18, where the old rate gave 0.07-0.12 on average and up to 0.26. Not yet judged on screen.
 ## Release
 
 - The launcher finds the game by `--game`, `KPCBOT_GAME`, its own folder, then the uninstall entry `Kiss - Psycho Circus` (`InstallLocation`, else the folder of `UninstallString`); no built-in path. Starting psycho.exe it passes its arguments to the DLL as `KPCBOT_ARGS`, so `+bots` reaches client.exe.

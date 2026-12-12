@@ -76,8 +76,15 @@ void __cdecl kp_update(void *shell, float dt)
 		g_ticks_window = 0;
 		g_dt_sum = 0;
 	}
-	kp_bots_update(dt);
-	g_update(shell, dt);
+	{
+		KpProfScope p(kProfBots);
+		kp_bots_update(dt);
+	}
+	{
+		KpProfScope p(kProfGame);
+		g_update(shell, dt);
+	}
+	kp_prof_tick();
 }
 
 // Test only (KPCBOT_MSGTRACE=1): logs each client message and the values the game reads from it, by
