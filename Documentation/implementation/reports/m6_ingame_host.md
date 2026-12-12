@@ -49,6 +49,10 @@ Bots seen from a client slid over the floor without leg movement. Every earlier 
 - In the rerun a bot respawned at the spawn point where the idle spectator floated and killed it (telefrag). The spectator respawned and stayed a spectator. README warns to move away from spawn points.
 - In one run the spectator's position moved without scripted input, probably someone using the open game window; not explained by the log.
 - Flying itself was not driven or watched in these runs.
+
+## Attack animation (2026-12-12)
+
+The user reported, with release v0.1.2, that bots run but never play an attack. The server picks the torso's Attack animation from the Fire command bit (players.md, body animation), and bots answered Fire only while dead. Fix: Fire is held 0.3 s from each shot and all through a held weapon's attack. 45 s match, 4 bots, PM01, temporary log: Fire answered 14.6 s, the server's bit set 14.7 s. Not yet watched on screen: captures from a spectating client showed the bots too rarely and too small to judge.
 ## Release
 
 - The launcher finds the game by `--game`, `KPCBOT_GAME`, its own folder, then the uninstall entry `Kiss - Psycho Circus` (`InstallLocation`, else the folder of `UninstallString`); no built-in path. Starting psycho.exe it passes its arguments to the DLL as `KPCBOT_ARGS`, so `+bots` reaches client.exe.

@@ -74,6 +74,7 @@ struct Bot {
 	float dead_time;
 	int last_frags;
 	bool fire_held; // the bot's Fire command, as IsCommandOn reports it
+	float attack_hold; // Fire held after a shot: the server plays the torso's Attack animation while it is on
 	char data[kDataLen];
 	char name[32];
 	bool init_sent;
@@ -1354,6 +1355,7 @@ Vec fight(Bot &b, const KpNav *nav, const BotSkill &sk, float dt)
 			b.hold_health = field<float>(b.enemy, kHealth);
 			float cp = cosf(b.view_pitch);
 			fire(b, from, {sinf(b.view_yaw) * cp, sinf(b.view_pitch), cosf(b.view_yaw) * cp});
+			b.attack_hold = .3f;
 			++b.shots;
 			kp_log("bots: '%s' starts %s at %.0f units, pitch %.2f; target health %.0f", b.name, w->name, flat,
 			       b.view_pitch, field<float>(b.enemy, kHealth));
@@ -1367,6 +1369,7 @@ Vec fight(Bot &b, const KpNav *nav, const BotSkill &sk, float dt)
 		float cp = cosf(b.view_pitch);
 		float health = field<float>(b.enemy, kHealth); // before: the game applies an instant hit inside fire()
 		fire(b, from, {sinf(b.view_yaw) * cp, sinf(b.view_pitch), cosf(b.view_yaw) * cp}, w->aflags);
+		b.attack_hold = .3f;
 		if (w->id == 14)
 			b.star_confirm = 1.2f;
 		if (!b.probe_target) {
@@ -1497,6 +1500,7 @@ void move(Bot &b, float dt)
 		// Dead: press Fire after a second, as a player clicks to respawn.
 		b.dead_time += dt;
 		b.fire_held = b.dead_time > 1.0f && fmodf(b.dead_time, 0.5f) < 0.25f;
+		b.attack_hold = 0;
 		b.enemy = nullptr;
 		b.goal = UINT32_MAX;
 		return;
@@ -1504,7 +1508,10 @@ void move(Bot &b, float dt)
 	if (b.dead_time > 0)
 		b.test_spot_done = false; // respawned: test spot again
 	b.dead_time = 0;
-	b.fire_held = false;
+	// Fire drives only animation and respawn (players.md, commands): held through each shot, as a player's
+	// click, and all through a held weapon's attack.
+	b.attack_hold -= dt;
+	b.fire_held = b.attack_hold > 0 || b.holding;
 	static float turn = [] {
 		char v[32];
 		return GetEnvironmentVariableA("KPCBOT_TESTTURN", v, sizeof v) ? static_cast<float>(atof(v)) : kTurnRate;

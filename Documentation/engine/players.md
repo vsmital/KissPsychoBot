@@ -106,7 +106,9 @@ The server picks every player's model animation; clients only play what the engi
 
 Weapon variant from `[[+0x58]+8]` (weapon id). The torso model gets the same choice, or the `...Attack<Weapon>` variant when `+0x134 & 0x800` (Fire), sent as MID 0x1e by `0xee470`. Direction is not used: forward, back and both strafes give the same run/walk animation; no velocity or position-message input is read. Jump (0x51/0x52), `CrouchJump`/`CrouchLand` are loaded but no selector returns them. Crouch comes only from `MID_PLAYER_POSITION` flags 0x10 (`+0x2a4`), not from the Duck command. Animation index table: `0xead30` (symbols.md).
 
-**Bot consequence:** a bot whose `IsCommandOn` answers 0 for movement plays `Stand` forever. Answer Forward (cmd 0) true while the bot moves (any of 0, 1, 3, 4 works), Slow (11) only for walking, and set position flag 0x10 when crouched.
+Static 2026-12-11 (`0xee470`, candidate): with `+0x134 & 0x800` the torso index goes out as `index | 0x6000` and a timer from the animation's length table holds it; otherwise `& 0x7fff` (`| 0x8000`, `| 0x4000` by other conditions). Observed 2026-12-12: the bits at `+0x134` follow `IsCommandOn` every tick (Fire answered 14.6 s, bit set 14.7 s over 45 s of fighting).
+
+**Bot consequence:** a bot whose `IsCommandOn` answers 0 for movement plays `Stand` forever; one that never answers Fire never plays an attack. Answer Forward (cmd 0) true while the bot moves (any of 0, 1, 3, 4 works), Slow (11) only for walking, and set position flag 0x10 when crouched.
 
 ### `MID_WEAPON_ATTACK` (0x31): firing
 
