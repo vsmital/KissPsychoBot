@@ -94,6 +94,11 @@ With a human in the game (`run-pair.ps1 -Setup 'startultimate 1'`, a `client.exe
 
 A player reported that bots fire the Zero Cannon (refire 0.09 s) one shot at a time. Measured with a temporary log over 90 s, 4 bots, skill 1 (the user's ini), `startzero 1`, PM01: with an enemy in view the shot was mostly refused by the fire cone (aim error 0.07-0.26 against a limit of about 0.05; aim noise is redrawn every 0.25 s), giving 3.3 shots per 3 s. Fix: a rapid-fire weapon (refire under 0.2 s, one ammo per shot, not held or melee: only the Zero Cannon) starts a 0.5-1 s burst at its first aimed shot, with the cone widened by 0.2 rad while it lasts. Same setup: 8.8 shots per 3 s; first-shot probes hit 57 of 87 (70 of 100 before).
 
+
+## Aim error and accuracy (2026-12-12)
+
+The user saw easy bots hit with the Scourge every time. The fire gate compared the view with the true target, so aim error only delayed shots: first-shot probes from earlier runs hit as often at skill 1 as at 3 (Scourge 79% vs 71%, Zero Cannon 78% vs 79%, melee about 99%). OpenBlood2 gates the same way. Fix: the gate measures the view against the intended aim (target plus error). 120 s matches on PM01, `startscourge 1`, `+bots 0`, Scourge first-shot hits by skill: 1: 5/13 (38%), 2: 11/18 (61%), 3: 49/77 (64%), 4: 31/38 (82%), 5: 77/83 (93%); frags skill 1: 1-2 against skill 5: 29.
+
 ## Open
 
 - The real size of solid models.

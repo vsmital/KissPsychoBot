@@ -20,9 +20,9 @@ teams = 2
 # Skill levels: <level>.<value> = number changes one value of one level (1..5).
 # Defaults and details: README.md, "Skill levels". Angles in radians (1 rad = 57 degrees).
 #   reaction   0.05..5      seconds an enemy must be in sight before the first shot
-#   aim_error  0..0.6       largest random aim offset (radians), drawn 4 times a second
+#   aim_error  0..0.6       largest random aim offset (radians), drawn 4 times a second: how much bots miss by
 #   turn_rate  0.5..30      how fast the view turns (radians per second)
-#   fire_cone  0..0.5       how far off target the aim may be when firing (radians)
+#   fire_cone  0..0.5       how far the view may be from the bot's intended aim when firing (radians)
 #   vision     200..10000   farthest distance an enemy is noticed (units)
 #   awareness  0..1         how much items are wanted
 #   agility    0..1         how often a fighting bot strafes (and jumps)

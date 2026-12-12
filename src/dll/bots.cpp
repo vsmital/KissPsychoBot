@@ -1326,6 +1326,9 @@ Vec fight(Bot &b, const KpNav *nav, const BotSkill &sk, float dt)
 	b.view_yaw = bot_turn(b.view_yaw, want_yaw, sk.turn_rate * dt);
 	b.view_pitch = bot_turn(b.view_pitch, want_pitch, sk.turn_rate * dt);
 	float err = fabsf(bot_angle(atan2f(aim.x, aim.z), b.view_yaw));
+	// Fire once the view has settled where the bot means to aim, its aim error included: gating on the true
+	// target instead would keep only the shots whose error happens to be small, and every skill would hit alike.
+	float settle = fabsf(bot_angle(want_yaw, b.view_yaw));
 	float body = atan2f(20.0f, flat > 1 ? flat : 1);
 	b.fire_timer += dt;
 	// A rapid-fire weapon (refire under 0.2 s, one ammo per shot: the Zero Cannon) is sprayed: after the
@@ -1363,7 +1366,7 @@ Vec fight(Bot &b, const KpNav *nav, const BotSkill &sk, float dt)
 			kp_log("bots: '%s' starts %s at %.0f units, pitch %.2f; target health %.0f", b.name, w->name, flat,
 			       b.view_pitch, field<float>(b.enemy, kHealth));
 		}
-	} else if (w && b.enemy_seen >= sk.reaction && err < cone && bot_weapon_score(*w, flat) > 0 &&
+	} else if (w && b.enemy_seen >= sk.reaction && settle < cone && bot_weapon_score(*w, flat) > 0 &&
 	    b.fire_timer >= w->refire && !teammate_in_line(b, from, b.enemy_pos) &&
 	    (w->id != 12 || galaxion_safe(b, nav, from))) {
 		b.fire_timer = 0;
